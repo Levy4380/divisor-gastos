@@ -19,7 +19,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme=light]) {
     --fondo: #141413;
     --superficie: #1f1f1d;
     --texto: #ecebe7;
@@ -32,6 +32,19 @@
     --alerta: #f0c46a;
     --alerta-suave: #362a12;
   }
+}
+:root[data-theme=dark] {
+    --fondo: #141413;
+    --superficie: #1f1f1d;
+    --texto: #ecebe7;
+    --suave: #a3a19b;
+    --borde: #33322f;
+    --marca: #4fb398;
+    --marca-suave: #1d3330;
+    --peligro: #f2867b;
+    --peligro-suave: #3a1f1c;
+    --alerta: #f0c46a;
+    --alerta-suave: #362a12;
 }
 
 * { box-sizing: border-box; }

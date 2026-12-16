@@ -6,7 +6,7 @@ import { Pagos } from './componentes/Pagos';
 import { Participantes } from './componentes/Participantes';
 import { Resultado } from './componentes/Resultado';
 import { Tickets } from './componentes/Tickets';
-import { Vacio } from './componentes/comunes';
+import { Hoja, Vacio } from './componentes/comunes';
 import { calcular } from './logica/calculo';
 import { formatear } from './logica/dinero';
 import { salidaEjemplo } from './logica/ejemplo';
@@ -132,6 +132,7 @@ function VistaSalida({
   onBorrar: () => void;
 }) {
   const [seccion, setSeccion] = useState<IdSeccion>(salida.participantes.length ? 'gastos' : 'participantes');
+  const [confirmarBorrado, setConfirmarBorrado] = useState(false);
   const bloqueada = salida.estado === 'finalizada';
   const actual = SECCIONES.find((s) => s.id === seccion)!;
   const sinPrecio = salida.gastos.filter((g) => g.precioUnitario === null).length;
@@ -149,17 +150,23 @@ function VistaSalida({
             {bloqueada && ' · finalizada'}
           </span>
         </div>
-        <button
-          className="btn-icono"
-          aria-label="Borrar salida"
-          title="Borrar salida"
-          onClick={() => {
-            if (window.confirm(`¿Borrar "${salida.nombre}"?`)) onBorrar();
-          }}
-        >
+        <button className="btn-icono" aria-label="Borrar salida" title="Borrar salida" onClick={() => setConfirmarBorrado(true)}>
           🗑
         </button>
       </header>
+      {confirmarBorrado && (
+        <Hoja titulo="Borrar salida" onCerrar={() => setConfirmarBorrado(false)}>
+          <p>¿Borrar "{salida.nombre}" con todos sus gastos y pagos? No se puede deshacer.</p>
+          <div className="acciones">
+            <button className="btn btn-secundario" onClick={() => setConfirmarBorrado(false)}>
+              Cancelar
+            </button>
+            <button className="btn btn-peligro" onClick={onBorrar}>
+              Borrar
+            </button>
+          </div>
+        </Hoja>
+      )}
       <nav className="pestanas">
         {SECCIONES.map((s) => (
           <button key={s.id} className={s.id === seccion ? 'activa' : ''} onClick={() => setSeccion(s.id)}>

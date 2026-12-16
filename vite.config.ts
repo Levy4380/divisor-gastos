@@ -1,7 +1,9 @@
-import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
+import react from '@vitejs/plugin-react'
+import { viteSingleFile } from 'vite-plugin-singlefile'
 
-// https://vite.dev/config/
+// Build en un solo HTML (JS y CSS inline) para poder publicarlo como página.
 export default defineConfig({
-  plugins: [react()],
+  base: './',
+  plugins: [react(), viteSingleFile()],
 })
