@@ -1,6 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { aTextoInput, parsear } from '../logica/dinero';
-import type { Centavos, Participante, Ticket } from '../logica/tipos';
+import { aTextoInput, parsear, type Centavos, type Participante, type Ticket } from '@divisor/logica';
 
 export function Hoja({ titulo, onCerrar, children }: { titulo: string; onCerrar: () => void; children: ReactNode }) {
   return (

@@ -1,5 +1,4 @@
-import { calcular } from '../logica/calculo';
-import { formatear } from '../logica/dinero';
+import { calcular, formatear } from '@divisor/logica';
 import { nombreDe } from './comunes';
 import type { PropsSeccion } from './Participantes';
 

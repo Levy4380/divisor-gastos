@@ -1,8 +1,6 @@
 import { useState } from 'react';
 import { nuevoId } from '../almacen';
-import { montoDescuento, totalGasto } from '../logica/calculo';
-import { formatear } from '../logica/dinero';
-import type { Descuento } from '../logica/tipos';
+import { montoDescuento, totalGasto, formatear, type Descuento } from '@divisor/logica';
 import { ElegirTicket, Hoja, InputDinero, Vacio, nombreDe } from './comunes';
 import type { PropsSeccion } from './Participantes';
 

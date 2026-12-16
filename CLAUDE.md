@@ -63,61 +63,108 @@ Cuántas birras tomó cada uno: Palai 3, Levy 3, Leal 4, Maza 4, Fer 2.
 
 El consumo total tiene que dar **exacto $147.982**. Asignando por promedio ($6.749 por birra), el resultado esperado es: Palai $30.246,50, Levy $30.246,50, Leal $26.996, Maza $26.996, Fer $33.497.
 
-En `src/logica/ejemplo.ts` está cargado así: Fer, Leal y Maza tienen pinta + refill propios por cada 2 birras. Palai y Levy tienen una pinta y un refill propios cada uno, más una pinta y un refill compartidos entre los dos (equivale al promedio). El descuento se carga como 80% sobre los 8 refills. La app tiene un botón "Cargar ejemplo: Patagonia 15/12" que carga esta salida.
+En `logica/src/ejemplo.ts` está cargado así: Fer, Leal y Maza tienen pinta + refill propios por cada 2 birras. Palai y Levy tienen una pinta y un refill propios cada uno, más una pinta y un refill compartidos entre los dos (equivale al promedio). El descuento se carga como 80% sobre los 8 refills. La app tiene un botón "Cargar ejemplo: Patagonia 15/12" que carga esta salida.
 
-## Stack y estructura (estado actual)
+## Stack y estructura
 
-Front solo, sin backend: **React 19 + TypeScript + Vite**, tests con **Vitest**. Los datos se guardan en `localStorage` del navegador (clave `divisor-gastos:v1`), envueltos en try/catch.
+Monorepo con **npm workspaces** (un solo `package-lock.json` en la raíz). Node ≥ 22.
 
 ```
-src/
-  logica/            # cálculo puro, sin React; se reusará en el backend
-    tipos.ts         # Salida, Participante, Gasto, Descuento, Ticket, Pago
-    dinero.ts        # repartir(), formatear(), parsear(), aTextoInput()
-    calculo.ts       # validar(), calcular(), liquidar(), montoDescuento(), sumaTicket(), pagosEfectivos()
-    ejemplo.ts       # caso de referencia
-    calculo.test.ts  # tests (11), incluido el caso de referencia
-  componentes/       # una pestaña por archivo: Participantes, Gastos, Descuentos, Tickets, Pagos, Resultado
-    comunes.tsx      # Hoja (bottom sheet), InputDinero, ElegirParticipantes, ElegirTicket
-  almacen.ts         # useSalidas() + persistencia en localStorage, nuevoId()
-  App.tsx            # lista de salidas y vista de una salida con pestañas
-  index.css          # estilos mobile-first, tema claro/oscuro (respeta data-theme)
+logica/                 # @divisor/logica: cálculo puro en TypeScript, compartido por web y api
+  src/tipos.ts          # Salida, Participante, Gasto, Descuento, Ticket, Pago
+  src/dinero.ts         # repartir(), formatear(), parsear(), aTextoInput()
+  src/calculo.ts        # validar(), calcular(), liquidar(), montoDescuento(), sumaTicket(), pagosEfectivos()
+  src/esquema.ts        # validación de forma con zod (entrada aparte: @divisor/logica/esquema)
+  src/ejemplo.ts        # caso de referencia
+  src/calculo.test.ts   # 11 tests, incluido el caso de referencia
+api/                    # @divisor/api: Hono + Postgres
+  src/app.ts            # rutas (crearApp, testeable sin red)
+  src/repositorio.ts    # crear/obtener/actualizar por token, control de versión
+  src/db.ts             # pg (DATABASE_URL) o PGlite (sin DATABASE_URL: dev y tests)
+  src/migraciones.ts    # migraciones en orden; nunca editar una publicada, agregar al final
+  src/servidor.ts       # entrada: PORT, CORS_ORIGENES, SIGTERM
+  src/migrar.ts         # entrada del deploy command
+  src/app.test.ts       # 12 tests contra Postgres real (PGlite en memoria)
+web/                    # @divisor/web: React 19 + Vite
+  src/App.tsx           # elige AppLocal o AppRemoto según VITE_MODO
+  src/AppLocal.tsx      # sin backend, todo en localStorage (para la página privada)
+  src/AppRemoto.tsx     # con API: lista de links, abrir por ?s=TOKEN, compartir, importar locales
+  src/useSalidaRemota.ts# sincronización con la API (ver abajo)
+  src/api.ts            # cliente HTTP
+  src/links.ts          # salidas compartidas que conoce este navegador
+  src/almacen.ts        # salidas locales (localStorage `divisor-gastos:v1`)
+  src/componentes/      # VistaSalida + una pestaña por archivo (Participantes, Gastos, Descuentos, Tickets, Pagos, Resultado) + comunes
 ```
 
-### Comandos
-- `npm run dev`: servidor de desarrollo en `localhost:5173` (con `--host` para abrirlo desde el celular en la misma red).
-- `npm test`: corre los tests de `src/logica`.
-- `npm run build`: compila **un solo `dist/index.html`** con JS y CSS inline (`vite-plugin-singlefile`, `base: './'`). Así se puede publicar como página privada de Claude.
+`@divisor/logica` exporta los `.ts` directamente: Vite y esbuild lo compilan dentro de cada app. `esquema.ts` (zod) se importa aparte para no meter zod en el bundle del front.
 
-### Decisiones de implementación
+### Comandos (desde la raíz)
+- `npm run dev`: API en `localhost:8787` (PGlite en `api/.datos/`, se migra solo) + front en `localhost:5173` con proxy de `/api`.
+- `npm test`: tests de `logica` y `api`.
+- `npm run typecheck`: TypeScript en los tres paquetes.
+- `npm run build`: `api/dist/servidor.js` + `api/dist/migrar.js` (esbuild) y `web/dist/` (estático).
+- `npm run build:pagina`: un solo `web/dist-pagina/index.html` en modo local, para la página privada de Claude.
+- `npm start`: corre la API compilada. `npm run migrar`: aplica migraciones (necesita `DATABASE_URL`).
+
+### Modos del front (`VITE_MODO`)
+- `remoto` (dev y producción): usa la API. `VITE_API_URL` es la URL de la API; vacía = mismo origen (en dev pasa por el proxy de Vite).
+- `local` (`--mode pagina`): sin backend, datos en el navegador.
+
+## API
+
+Todas las rutas bajo `/api`, respuestas JSON con `Cache-Control: no-store`. Límite de cuerpo: 512 KB.
+
+| Método | Ruta | Qué hace |
+|---|---|---|
+| GET | `/up` | Health check (fuera de `/api`) |
+| POST | `/api/salidas` | `{ salida }` → 201 `{ token, salida, version, actualizadaEn }` |
+| GET | `/api/salidas/:token` | `{ salida, version, actualizadaEn }` |
+| PUT | `/api/salidas/:token` | `{ version, salida }` → 200 con la nueva versión, o 409 con lo guardado si la versión no coincide |
+| GET | `/api/salidas/:token/resultado` | `calcular()` hecho en el servidor |
+
+- **Token:** 24 bytes aleatorios en base64url (32 caracteres). En la base se guarda **solo su sha256** (`salidas.token_hash`). Un token con formato inválido devuelve 404, igual que uno inexistente.
+- **Validación:** `validarForma()` revisa la forma y que las referencias (asignados, pagador, tickets, gastos de un descuento) existan dentro de la salida (400). No se puede guardar como `finalizada` una salida que no pasa `validar()` (422).
+- **Logs:** método, ruta con el token enmascarado (`/salidas/***`), status y duración. Nunca se loguea un token.
+- **Tabla:** `salidas(token_hash pk, datos jsonb, version int, creada_en, actualizada_en)` + `migraciones(nombre, aplicada_en)`.
+- No hay endpoint para borrar: en la app, "Quitar de mi lista" solo olvida el link en ese navegador.
+
+## Sincronización en el front (`useSalidaRemota`)
+- Cada cambio se aplica al instante en pantalla y se guarda 400 ms después del último (PUT con la versión base).
+- **Conflictos:** si otra persona guardó antes (409), se toma su versión y se **vuelven a aplicar encima los cambios propios pendientes**, y se avisa. Así, dos personas agregando cosas a la vez no se pisan.
+- Si el servidor rechaza un cambio (400/422), se descarta y se vuelve a lo guardado, con aviso.
+- Sin conexión: muestra "Sin conexión, reintentando…" y reintenta cada 5 s.
+- Mientras no hay cambios propios pendientes, consulta cada 4 s (y al volver a la pestaña) si hay una versión nueva.
+- Las salidas que estaban solo en el navegador (modo local) se pueden subir con "Subir y compartir": se crean en la API y se borran del almacenamiento local.
+
+## Deploy en Laravel Cloud (a configurar)
+Laravel Cloud detecta Node por el `package-lock.json` de la raíz, así que las dos apps se deployan desde la raíz del repo:
+- **API (app Node):** build `npm ci --audit false && npm run build:api`; start `node api/dist/servidor.js`; deploy command `npm run migrar`; health checks a `/up`. Adjuntar una base Postgres (Cloud inyecta `DATABASE_URL`). Definir `CORS_ORIGENES` con la URL del front.
+- **Front (sitio estático):** build `npm ci --audit false && npm run build:web` con `VITE_API_URL` = URL de la API; carpeta publicada `web/dist`.
+
+La API escucha en `PORT` sin hostname (Cloud prueba por IPv6) y cierra limpio con `SIGTERM`. Todavía no se probó en Cloud: confirmar al configurar la detección del monorepo y la carpeta de salida del sitio estático.
+
+## Decisiones de implementación
 - `parsear()` interpreta montos en formato argentino: el punto es **siempre** separador de miles y la coma es decimal (`"9.499"` → $9.499, `"9999,5"` → $9.999,50).
 - Un gasto con `pagadoPor` genera un pago automático por su total. Se muestra en Pagos con borde punteado y no se puede borrar desde ahí.
 - La liquidación solo genera transferencias entre saldos reales. Si los pagos no alcanzan, el faltante se informa como advertencia y no se inventan transferencias.
 - La pestaña "Final" muestra lo que consumió y pagó cada uno, y el saldo, mientras la salida está abierta. Las transferencias aparecen al finalizar. "Reabrir salida" vuelve al estado `abierta`.
 - Al borrar un gasto se lo quita también de los descuentos que lo incluían. Un participante con gastos o pagos asignados no se puede quitar.
 - Sin `alert`/`confirm`/`prompt`: las confirmaciones son hojas dentro de la app, porque la página publicada corre en un frame que los bloquea.
+- Compartir es por link secreto (`?s=TOKEN`), sin login: cualquiera con el link puede ver y editar.
 
 ### Página publicada
-Versión de prueba publicada como página privada de Claude ("Divisor de gastos", slug `ac91e057-6f72-45e0-afb9-6565b23fa79c`). Para actualizarla hay que hacer `npm run build` y volver a publicar `dist/index.html`. Lo que cada uno carga ahí queda en su propio navegador.
-
-## Próximo paso: backend
-
-Decidido:
-- **Compartir por link secreto:** cada salida tiene un token largo y aleatorio en la URL. Cualquiera con el link puede verla y editarla. No hay login por ahora.
-- **Backend en Node:** Hono + Postgres, en TypeScript, reusando `src/logica` para validar y calcular en el servidor.
-- **Monorepo** con `web/` (el front actual) y `api/`, con el cálculo y los tipos compartidos.
-- **Hosting en Laravel Cloud**, que desde dic-2026 soporta apps Node y sitios estáticos y detecta monorepos: el front va como sitio estático y la API como app Node.
-
-Al migrar, lo guardado en `localStorage` debería poder importarse a una salida compartida.
+Versión de prueba en modo local, publicada como página privada de Claude ("Divisor de gastos", slug `ac91e057-6f72-45e0-afb9-6565b23fa79c`). Para actualizarla: `npm run build:pagina` y volver a publicar `web/dist-pagina/index.html`. No puede usar la API: la página no permite pedidos a otros dominios.
 
 ## Pendiente de definir
 - Propina: si es un gasto más o una opción tipo "% sobre el total".
 - Asignación por porcentajes o unidades distintas (ej: 2/3 y 1/3) además de partes iguales.
 - Si los links secretos vencen, o si se puede generar uno de solo lectura.
-- Cómo se resuelven ediciones simultáneas de dos personas sobre la misma salida.
+- Límite de pedidos por IP (hoy no hay rate limiting).
+- Borrar una salida del servidor (hoy no se puede).
 
 ## Convenciones
 - Código, UI y textos en español.
-- La lógica de cálculo vive separada de la UI y tiene tests (el caso de referencia es el primer test). Todo cambio en `src/logica` tiene que mantener `npm test` en verde.
+- La lógica de cálculo vive en `logica/`, separada de la UI, y tiene tests (el caso de referencia es el primer test). Todo cambio tiene que mantener `npm test` y `npm run typecheck` en verde.
 - Nada de `float` para dinero: siempre centavos enteros (`Centavos = number` entero).
 - Al tocar la UI, verificar en viewport de celular (390px).
+- Cambios en la base: siempre una migración nueva en `api/src/migraciones.ts`.

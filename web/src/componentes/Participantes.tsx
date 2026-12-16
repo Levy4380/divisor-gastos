@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { nuevoId } from '../almacen';
-import type { Salida } from '../logica/tipos';
+import type { Salida } from '@divisor/logica';
 import { Vacio } from './comunes';
 
 export function Participantes({ salida, actualizar, bloqueada }: PropsSeccion) {

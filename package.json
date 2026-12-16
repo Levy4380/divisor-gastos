@@ -1,28 +1,27 @@
 {
   "name": "divisor-gastos",
   "private": true,
-  "version": "0.0.0",
   "type": "module",
-  "scripts": {
-    "dev": "vite",
-    "build": "tsc -b && vite build",
-    "lint": "oxlint",
-    "preview": "vite preview",
-    "test": "vitest run"
+  "workspaces": [
+    "logica",
+    "api",
+    "web"
+  ],
+  "engines": {
+    "node": ">=22"
   },
-  "dependencies": {
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+  "scripts": {
+    "dev": "concurrently -n api,web -c blue,green \"npm run dev -w api\" \"npm run dev -w web\"",
+    "test": "npm test --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "build": "npm run build -w api && npm run build -w web",
+    "build:api": "npm run build -w api",
+    "build:web": "npm run build -w web",
+    "build:pagina": "npm run build:pagina -w web",
+    "migrar": "npm run migrar -w api",
+    "start": "node api/dist/servidor.js"
   },
   "devDependencies": {
-    "@types/node": "^26.6.12",
-    "@types/react": "^19.3.3",
-    "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.3.1",
-    "oxlint": "^1.97.0",
-    "typescript": "~7.0.2",
-    "vite": "^8.4.3",
-    "vite-plugin-singlefile": "^2.3.4",
-    "vitest": "^5.1.2"
+    "concurrently": "^9.2.1"
   }
 }

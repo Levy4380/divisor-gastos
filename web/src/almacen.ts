@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { Salida } from './logica/tipos';
+import type { Salida } from '@divisor/logica';
 
 const CLAVE = 'divisor-gastos:v1';
 
