@@ -1,20 +1,43 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { salidaEjemplo, type Salida } from '@divisor/logica';
+import type { RowDataPacket } from 'mysql2/promise';
 import { crearApp } from './app';
 import { crearDb, type Db } from './db';
 import { migrar } from './migraciones';
-import { crearRepositorio } from './repositorio';
+import { crearRepositorioMemoria, crearRepositorioMysql, type Repositorio } from './repositorio';
 
-let db: Db;
+/**
+ * La suite corre siempre contra el repositorio en memoria y, si está TEST_DATABASE_URL
+ * (ej: mysql://divisor:divisor@127.0.0.1:3306/divisor_test), también contra MySQL real.
+ */
+const URL_MYSQL = process.env.TEST_DATABASE_URL;
+const destinos = ['memoria', ...(URL_MYSQL ? ['mysql'] : [])] as const;
+
+describe.each(destinos)('API de salidas (%s)', (destino) => {
+let db: Db | null = null;
+let repo: Repositorio;
 let app: ReturnType<typeof crearApp>;
 const lineas: string[] = [];
+let hashes: () => Promise<string[]>;
 
 beforeAll(async () => {
-  db = await crearDb(); // PGlite en memoria
-  await migrar(db);
-  app = crearApp({ repo: crearRepositorio(db), registrar: (l) => lineas.push(l) });
+  if (destino === 'mysql') {
+    db = crearDb(URL_MYSQL!);
+    await db.query('DROP TABLE IF EXISTS salidas, migraciones');
+    await migrar(db);
+    expect(await migrar(db)).toEqual([]); // idempotente
+    repo = crearRepositorioMysql(db);
+    hashes = async () => (await db!.query<RowDataPacket[]>('SELECT token_hash FROM salidas'))[0].map((f) => f.token_hash as string);
+  } else {
+    const mem = crearRepositorioMemoria();
+    repo = mem;
+    hashes = async () => mem.hashes();
+  }
+  app = crearApp({ repo, registrar: (l) => lineas.push(l) });
 });
-afterAll(() => db.cerrar());
+afterAll(async () => {
+  await db?.end();
+});
 
 const pedir = (metodo: string, ruta: string, cuerpo?: unknown) =>
   app.request(ruta, {
@@ -32,7 +55,6 @@ async function crear(salida: Salida = salidaEjemplo()) {
   return (await r.json()) as { token: string; version: number; salida: Salida };
 }
 
-describe('API de salidas', () => {
   it('/up responde', async () => {
     expect((await pedir('GET', '/up')).status).toBe(200);
   });
@@ -45,8 +67,9 @@ describe('API de salidas', () => {
 
   it('el token no se guarda en claro', async () => {
     const c = await crear();
-    const { rows } = await db.query<{ token_hash: string }>('SELECT token_hash FROM salidas');
-    expect(rows.some((r) => r.token_hash === c.token)).toBe(false);
+    const hs = await hashes();
+    expect(hs.length).toBeGreaterThan(0);
+    expect(hs.includes(c.token)).toBe(false);
   });
 
   it('la lee con el token', async () => {
@@ -113,5 +136,16 @@ describe('API de salidas', () => {
     const c = await crear();
     await pedir('GET', `/api/salidas/${c.token}`);
     expect(lineas.join('\n')).not.toContain(c.token);
+  });
+
+  it('dos guardados simultáneos con la misma versión: uno gana y el otro recibe 409', async () => {
+    const c = await crear();
+    const [a, b] = await Promise.all([
+      pedir('PUT', `/api/salidas/${c.token}`, { version: 1, salida: { ...c.salida, nombre: 'A' } }),
+      pedir('PUT', `/api/salidas/${c.token}`, { version: 1, salida: { ...c.salida, nombre: 'B' } }),
+    ]);
+    expect([a.status, b.status].sort()).toEqual([200, 409]);
+    const final = await leer(await pedir('GET', `/api/salidas/${c.token}`));
+    expect(final.version).toBe(2);
   });
 });

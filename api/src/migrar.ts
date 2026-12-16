@@ -7,7 +7,7 @@ if (!url) {
   console.error('Falta DATABASE_URL');
   process.exit(1);
 }
-const db = await crearDb({ url });
+const db = crearDb(url);
 const aplicadas = await migrar(db);
 console.log(aplicadas.length ? `Migraciones aplicadas: ${aplicadas.join(', ')}` : 'Sin migraciones pendientes');
-await db.cerrar();
+await db.end();

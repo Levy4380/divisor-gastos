@@ -77,14 +77,14 @@ logica/                 # @divisor/logica: cálculo puro en TypeScript, comparti
   src/esquema.ts        # validación de forma con zod (entrada aparte: @divisor/logica/esquema)
   src/ejemplo.ts        # caso de referencia
   src/calculo.test.ts   # 11 tests, incluido el caso de referencia
-api/                    # @divisor/api: Hono + Postgres
+api/                    # @divisor/api: Hono + MySQL 8
   src/app.ts            # rutas (crearApp, testeable sin red)
-  src/repositorio.ts    # crear/obtener/actualizar por token, control de versión
-  src/db.ts             # pg (DATABASE_URL) o PGlite (sin DATABASE_URL: dev y tests)
+  src/repositorio.ts    # crear/obtener/actualizar por token, control de versión (MySQL y en memoria)
+  src/db.ts             # pool mysql2 con DATABASE_URL (fechas en UTC)
   src/migraciones.ts    # migraciones en orden; nunca editar una publicada, agregar al final
   src/servidor.ts       # entrada: PORT, CORS_ORIGENES, SIGTERM
   src/migrar.ts         # entrada del deploy command
-  src/app.test.ts       # 12 tests contra Postgres real (PGlite en memoria)
+  src/app.test.ts       # 13 tests; corren en memoria y, con TEST_DATABASE_URL, también contra MySQL real
 web/                    # @divisor/web: React 19 + Vite
   src/App.tsx           # elige AppLocal o AppRemoto según VITE_MODO
   src/AppLocal.tsx      # sin backend, todo en localStorage (para la página privada)
@@ -99,8 +99,8 @@ web/                    # @divisor/web: React 19 + Vite
 `@divisor/logica` exporta los `.ts` directamente: Vite y esbuild lo compilan dentro de cada app. `esquema.ts` (zod) se importa aparte para no meter zod en el bundle del front.
 
 ### Comandos (desde la raíz)
-- `npm run dev`: API en `localhost:8787` (PGlite en `api/.datos/`, se migra solo) + front en `localhost:5173` con proxy de `/api`.
-- `npm test`: tests de `logica` y `api`.
+- `npm run dev`: API en `localhost:8787` + front en `localhost:5173` con proxy de `/api`. Sin `DATABASE_URL` la API usa datos en memoria (se pierden al reiniciar). Con `DATABASE_URL=mysql://…` usa MySQL y en desarrollo se migra sola.
+- `npm test`: tests de `logica` y `api`. Para probar también contra MySQL: `TEST_DATABASE_URL=mysql://usuario:clave@127.0.0.1:3306/divisor_test npm test` (la suite **borra y recrea** las tablas de esa base).
 - `npm run typecheck`: TypeScript en los tres paquetes.
 - `npm run build`: `api/dist/servidor.js` + `api/dist/migrar.js` (esbuild) y `web/dist/` (estático).
 - `npm run build:pagina`: un solo `web/dist-pagina/index.html` en modo local, para la página privada de Claude.
@@ -125,7 +125,9 @@ Todas las rutas bajo `/api`, respuestas JSON con `Cache-Control: no-store`. Lím
 - **Token:** 24 bytes aleatorios en base64url (32 caracteres). En la base se guarda **solo su sha256** (`salidas.token_hash`). Un token con formato inválido devuelve 404, igual que uno inexistente.
 - **Validación:** `validarForma()` revisa la forma y que las referencias (asignados, pagador, tickets, gastos de un descuento) existan dentro de la salida (400). No se puede guardar como `finalizada` una salida que no pasa `validar()` (422).
 - **Logs:** método, ruta con el token enmascarado (`/salidas/***`), status y duración. Nunca se loguea un token.
-- **Tabla:** `salidas(token_hash pk, datos jsonb, version int, creada_en, actualizada_en)` + `migraciones(nombre, aplicada_en)`.
+- **Tabla:** `salidas(token_hash CHAR(64) pk, datos JSON, version INT, creada_en, actualizada_en DATETIME(3))` + `migraciones(nombre, aplicada_en)`, en utf8mb4.
+- **Concurrencia:** el PUT hace `UPDATE … WHERE version = ?` y el `SELECT` en la misma transacción. Si no actualizó ninguna fila, es conflicto (409). Hay un test con dos guardados simultáneos.
+- **En producción** (`NODE_ENV=production`) la API no arranca sin `DATABASE_URL` y no migra sola: las migraciones las corre el deploy command.
 - No hay endpoint para borrar: en la app, "Quitar de mi lista" solo olvida el link en ese navegador.
 
 ## Sincronización en el front (`useSalidaRemota`)
@@ -138,7 +140,7 @@ Todas las rutas bajo `/api`, respuestas JSON con `Cache-Control: no-store`. Lím
 
 ## Deploy en Laravel Cloud (a configurar)
 Laravel Cloud detecta Node por el `package-lock.json` de la raíz, así que las dos apps se deployan desde la raíz del repo:
-- **API (app Node):** build `npm ci --audit false && npm run build:api`; start `node api/dist/servidor.js`; deploy command `npm run migrar`; health checks a `/up`. Adjuntar una base Postgres (Cloud inyecta `DATABASE_URL`). Definir `CORS_ORIGENES` con la URL del front.
+- **API (app Node):** build `npm ci --audit false && npm run build:api`; start `node api/dist/servidor.js`; deploy command `npm run migrar`; health checks a `/up`. Adjuntar una base **Laravel MySQL** (Cloud inyecta `DATABASE_URL`). Definir `CORS_ORIGENES` con la URL del front.
 - **Front (sitio estático):** build `npm ci --audit false && npm run build:web` con `VITE_API_URL` = URL de la API; carpeta publicada `web/dist`.
 
 La API escucha en `PORT` sin hostname (Cloud prueba por IPv6) y cierra limpio con `SIGTERM`. Todavía no se probó en Cloud: confirmar al configurar la detección del monorepo y la carpeta de salida del sitio estático.
@@ -151,6 +153,7 @@ La API escucha en `PORT` sin hostname (Cloud prueba por IPv6) y cierra limpio co
 - Al borrar un gasto se lo quita también de los descuentos que lo incluían. Un participante con gastos o pagos asignados no se puede quitar.
 - Sin `alert`/`confirm`/`prompt`: las confirmaciones son hojas dentro de la app, porque la página publicada corre en un frame que los bloquea.
 - Compartir es por link secreto (`?s=TOKEN`), sin login: cualquiera con el link puede ver y editar.
+- **Base de datos: MySQL y no Postgres**, por costo. En Laravel Cloud, MySQL Flex sale bastante menos que Serverless Postgres para este uso. La salida entera se guarda como un documento JSON, así que no hace falta nada propio de Postgres. En MySQL cada DDL hace commit implícito, así que cada migración es una sola sentencia y usa `IF NOT EXISTS`.
 
 ### Página publicada
 Versión de prueba en modo local, publicada como página privada de Claude ("Divisor de gastos", slug `ac91e057-6f72-45e0-afb9-6565b23fa79c`). Para actualizarla: `npm run build:pagina` y volver a publicar `web/dist-pagina/index.html`. No puede usar la API: la página no permite pedidos a otros dominios.
