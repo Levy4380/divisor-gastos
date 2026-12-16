@@ -82,8 +82,10 @@ api/                    # @divisor/api: Hono + MySQL 8
   src/repositorio.ts    # crear/obtener/actualizar por token, control de versión (MySQL y en memoria)
   src/db.ts             # pool mysql2 con DATABASE_URL (fechas en UTC)
   src/migraciones.ts    # migraciones en orden; nunca editar una publicada, agregar al final
-  src/servidor.ts       # entrada: PORT, CORS_ORIGENES, SIGTERM
+  src/servidor.ts       # entrada: PORT, CORS_ORIGENES, SIGTERM; sirve también el front (web/dist)
+  src/front.ts          # servirFront(): estáticos + index.html para las rutas del front
   src/migrar.ts         # entrada del deploy command
+  src/front.test.ts     # el front servido sin tapar la API
   src/app.test.ts       # 13 tests; corren en memoria y, con TEST_DATABASE_URL, también contra MySQL real
 web/                    # @divisor/web: React 19 + Vite
   src/App.tsx           # elige AppLocal o AppRemoto según VITE_MODO
@@ -107,7 +109,7 @@ web/                    # @divisor/web: React 19 + Vite
 - `npm start`: corre la API compilada. `npm run migrar`: aplica migraciones (necesita `DATABASE_URL`).
 
 ### Modos del front (`VITE_MODO`)
-- `remoto` (dev y producción): usa la API. `VITE_API_URL` es la URL de la API; vacía = mismo origen (en dev pasa por el proxy de Vite).
+- `remoto` (dev y producción): usa la API. `VITE_API_URL` es la URL de la API; vacía = mismo origen (en dev pasa por el proxy de Vite; en producción la sirve la misma app).
 - `local` (`--mode pagina`): sin backend, datos en el navegador.
 
 ## API
@@ -138,12 +140,14 @@ Todas las rutas bajo `/api`, respuestas JSON con `Cache-Control: no-store`. Lím
 - Mientras no hay cambios propios pendientes, consulta cada 4 s (y al volver a la pestaña) si hay una versión nueva.
 - Las salidas que estaban solo en el navegador (modo local) se pueden subir con "Subir y compartir": se crean en la API y se borran del almacenamiento local.
 
-## Deploy en Laravel Cloud (a configurar)
-Laravel Cloud detecta Node por el `package-lock.json` de la raíz, así que las dos apps se deployan desde la raíz del repo:
-- **API (app Node):** build `npm ci --audit false && npm run build:api`; start `node api/dist/servidor.js`; deploy command `npm run migrar`; health checks a `/up`. Adjuntar una base **Laravel MySQL** (Cloud inyecta `DATABASE_URL`). Definir `CORS_ORIGENES` con la URL del front.
-- **Front (sitio estático):** build `npm ci --audit false && npm run build:web` con `VITE_API_URL` = URL de la API; carpeta publicada `web/dist`.
+## Deploy en Laravel Cloud
+**Una sola app Node** sirve la API y el front, en el mismo dominio. Laravel Cloud detecta Node por el `package-lock.json` de la raíz:
+- **Build:** `npm ci --audit false` y `npm run build` (API en `api/dist/` y front en `web/dist/`). Sin `VITE_API_URL`: el front llama a `/api` en el mismo origen, así que no hace falta CORS.
+- **Start:** `node api/dist/servidor.js`. `servirFront()` (`api/src/front.ts`) sirve `web/dist` (o `WEB_DIR`): los archivos que existen tal cual y cualquier otro GET que no sea `/api` ni `/up` devuelve `index.html`. Las rutas de `/api` que no existen siguen respondiendo el 404 en JSON. Si `web/dist` no existe, solo corre la API.
+- **Deploy command:** `npm run migrar`. Health check: `/up`.
+- **Base:** Laravel MySQL `divisor_gastos` en el cluster compartido `personal` (Cloud inyecta `DATABASE_URL`).
 
-La API escucha en `PORT` sin hostname (Cloud prueba por IPv6) y cierra limpio con `SIGTERM`. Todavía no se probó en Cloud: confirmar al configurar la detección del monorepo y la carpeta de salida del sitio estático.
+La API escucha en `PORT` sin hostname (Cloud prueba por IPv6) y cierra limpio con `SIGTERM`. `CORS_ORIGENES` solo hace falta si alguna vez el front se publica en otro dominio.
 
 ## Decisiones de implementación
 - `parsear()` interpreta montos en formato argentino: el punto es **siempre** separador de miles y la coma es decimal (`"9.499"` → $9.499, `"9999,5"` → $9.999,50).

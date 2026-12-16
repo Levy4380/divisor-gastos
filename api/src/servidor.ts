@@ -1,6 +1,7 @@
 import { serve } from '@hono/node-server';
 import { crearApp } from './app';
 import { crearDb } from './db';
+import { servirFront } from './front';
 import { migrar } from './migraciones';
 import { crearRepositorioMemoria, crearRepositorioMysql, type Repositorio } from './repositorio';
 
@@ -31,6 +32,12 @@ const origenes = (process.env.CORS_ORIGENES ?? '')
   .filter(Boolean);
 
 const app = crearApp({ repo, origenes, registrar: (l) => console.log(l) });
+
+// El front compilado se sirve desde la misma app (un solo servicio en Laravel Cloud).
+// Se busca relativo a la carpeta desde la que se arranca (la raíz del repo).
+const dirWeb = process.env.WEB_DIR ?? 'web/dist';
+if (servirFront(app, dirWeb)) console.log(`Sirviendo el front desde ${dirWeb}`);
+
 const puerto = Number(process.env.PORT) || 8787;
 
 // Sin hostname: escucha en IPv4 e IPv6 (Laravel Cloud prueba por IPv6).
