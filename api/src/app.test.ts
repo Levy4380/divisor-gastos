@@ -149,3 +149,43 @@ async function crear(salida: Salida = salidaEjemplo()) {
     expect(final.version).toBe(2);
   });
 });
+
+describe('Activar bot (POST /api/bot/despertar)', () => {
+  const repo = crearRepositorioMemoria();
+  const respuesta = (status: number, cuerpo: unknown) =>
+    (async () => new Response(JSON.stringify(cuerpo), { status })) as unknown as typeof fetch;
+
+  it('sin BOT_URL responde que no está configurado', async () => {
+    const r = await crearApp({ repo }).request('/api/bot/despertar', { method: 'POST' });
+    expect(r.status).toBe(503);
+    expect(await r.json()).toMatchObject({ activo: false, error: 'El bot no está configurado.' });
+  });
+
+  it('le pega a /despertar del worker y devuelve "Bot activo"', async () => {
+    const urls: string[] = [];
+    const pedirBot = (async (url: string) => {
+      urls.push(url);
+      return new Response(JSON.stringify({ activo: true, whatsapp: 'conectado', mensaje: 'Bot activo' }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const r = await crearApp({ repo, urlBot: 'https://worker.test/', pedirBot }).request('/api/bot/despertar', { method: 'POST' });
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ activo: true, mensaje: 'Bot activo' });
+    expect(urls).toEqual(['https://worker.test/despertar']);
+  });
+
+  it('si el worker no conecta, pasa su mensaje', async () => {
+    const pedirBot = respuesta(503, { activo: false, mensaje: 'Falta vincular el número del bot.' });
+    const r = await crearApp({ repo, urlBot: 'https://w', pedirBot }).request('/api/bot/despertar', { method: 'POST' });
+    expect(r.status).toBe(503);
+    expect(await r.json()).toEqual({ activo: false, error: 'Falta vincular el número del bot.' });
+  });
+
+  it('si el worker no responde, 502', async () => {
+    const pedirBot = (async () => {
+      throw new Error('timeout');
+    }) as unknown as typeof fetch;
+    const r = await crearApp({ repo, urlBot: 'https://w', pedirBot }).request('/api/bot/despertar', { method: 'POST' });
+    expect(r.status).toBe(502);
+    expect((await r.json()).activo).toBe(false);
+  });
+});

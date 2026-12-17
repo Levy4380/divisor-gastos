@@ -10,9 +10,13 @@ export interface OpcionesApp {
   /** Orígenes permitidos para CORS. Vacío = solo mismo origen. */
   origenes?: string[];
   registrar?: (linea: string) => void;
+  /** URL del worker de WhatsApp (BOT_URL). Sin ella, "Activar bot" responde que no está configurado. */
+  urlBot?: string;
+  /** Para los tests: reemplaza a fetch en el pedido al worker. */
+  pedirBot?: typeof fetch;
 }
 
-export function crearApp({ repo, origenes = [], registrar = () => {} }: OpcionesApp) {
+export function crearApp({ repo, origenes = [], registrar = () => {}, urlBot, pedirBot = fetch }: OpcionesApp) {
   const app = new Hono();
 
   // Log sin tokens: la URL se registra con el token enmascarado.
@@ -88,6 +92,20 @@ export function crearApp({ repo, origenes = [], registrar = () => {} }: Opciones
     if (res.estado === 'no-existe') return c.json({ error: 'No existe' }, 404);
     if (res.estado === 'conflicto') return c.json({ error: 'Otra persona la modificó', ...res.actual }, 409);
     return c.json(res.guardada);
+  });
+
+  // "Activar bot": despierta al worker de WhatsApp (si está hibernado) y espera a que se conecte.
+  // Lo hace el servidor para que el navegador no hable con otro dominio (CORS) y no vea la URL del worker.
+  api.post('/bot/despertar', async (c) => {
+    if (!urlBot) return c.json({ activo: false, error: 'El bot no está configurado.' }, 503);
+    try {
+      const r = await pedirBot(`${urlBot.replace(/\/+$/, '')}/despertar`, { signal: AbortSignal.timeout(35_000) });
+      const datos = (await r.json().catch(() => ({}))) as { activo?: boolean; mensaje?: string };
+      if (r.ok && datos.activo) return c.json({ activo: true, mensaje: datos.mensaje ?? 'Bot activo' });
+      return c.json({ activo: false, error: datos.mensaje ?? 'El bot no se pudo conectar.' }, 503);
+    } catch {
+      return c.json({ activo: false, error: 'No se pudo contactar al bot. Probá de nuevo en un rato.' }, 502);
+    }
   });
 
   // El cálculo también corre en el servidor, con la misma lógica que el front.
