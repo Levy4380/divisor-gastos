@@ -9,6 +9,7 @@
  *   WA_NUMERO     número del bot, solo dígitos con código de país (ej. 5491122334455).
  *                 Hace falta para la primera vinculación: el código sale en los logs.
  *   PORT          puerto del health check (/up). Laravel Cloud lo define solo.
+ *   LOG_LEVEL     opcional; con `debug` se loguea cada mensaje que llega (sin el texto).
  */
 import { createServer } from 'node:http';
 import makeWASocket, { Browsers, DisconnectReason, normalizeMessageContent } from 'baileys';
@@ -95,6 +96,15 @@ function conectar() {
   });
 
   sock.ev.on('messages.upsert', ({ messages, type }) => {
+    for (const msg of messages) {
+      logger.debug(
+        { type, fromMe: msg.key.fromMe, grupo: msg.key.remoteJid?.endsWith('@g.us'), texto: textoDe(msg) !== null, stub: msg.messageStubType },
+        'Mensaje recibido',
+      );
+      // Sin contenido = WhatsApp todavía no le pasó al bot las claves para descifrarlo
+      // (pasa con los primeros mensajes de un grupo después de vincular).
+      if (!msg.message && msg.messageStubType) logger.warn('Llegó un mensaje que no se pudo descifrar todavía');
+    }
     if (type !== 'notify') return;
     for (const msg of messages) encolar(() => procesar(msg));
   });
@@ -119,6 +129,7 @@ async function procesar(msg) {
   const cmd = interpretar(textoDe(msg));
   if (!cmd) return;
   const chat = msg.key.remoteJid;
+  logger.info({ comando: cmd.tipo, grupo: chat.endsWith('@g.us') }, 'Comando recibido');
 
   const fallar = async (texto) => {
     await reaccionar(msg, '❌');

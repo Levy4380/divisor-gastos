@@ -38,6 +38,7 @@ test/              # node --test
 | `API_URL` | URL de la app del divisor, sin `/api` al final. |
 | `WA_NUMERO` | Número del bot con código de país, solo dígitos (ej. `5491122334455`). |
 | `PORT` | Lo define Laravel Cloud. |
+| `LOG_LEVEL` | Opcional. Con `debug` loguea cada mensaje que llega (sin el texto), para diagnosticar. |
 
 ## Deploy en Laravel Cloud
 
@@ -49,6 +50,13 @@ test/              # node --test
 6. Agregar el número del bot al grupo y mandar `vincular-salida <link>`.
 
 Si se desvincula el dispositivo desde el celular, el bot borra la sesión y se reinicia. En los logs aparece un código nuevo.
+
+## Si el bot no responde
+
+1. `/up` tiene que decir `"whatsapp":"conectado"`.
+2. Los comandos se mandan **desde otro número**, no desde el celular del bot: los mensajes propios del bot se ignoran.
+3. Con `LOG_LEVEL=debug`, cada mensaje que llega deja una línea `Mensaje recibido`, y cada comando reconocido, `Comando recibido`. Si no aparece nada, el mensaje no le llegó al bot.
+4. En un grupo recién creado o recién vinculado, los primeros mensajes a veces no se pueden descifrar (`no se pudo descifrar`). Se arregla solo al rato.
 
 ## Desarrollo
 
