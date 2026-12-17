@@ -8,7 +8,9 @@
  *   API_URL       URL de la app del divisor, ej. https://divisor-gastos.laravel.cloud
  *   WA_NUMERO     número del bot, solo dígitos con código de país (ej. 5491122334455).
  *                 Hace falta para la primera vinculación: el código sale en los logs.
- *   PORT          puerto del health check (/up). Laravel Cloud lo define solo.
+ *   PORT          puerto de /up y /despertar. Laravel Cloud lo define solo.
+ *   URL_PUBLICA   opcional: la URL del worker. Si está, mientras lo usan se hace un request a sí
+ *                 mismo cada 5 minutos para que Laravel Cloud no lo hiberne en el medio.
  *   LOG_LEVEL     opcional; con `debug` se loguea cada mensaje que llega (sin el texto).
  *   DEMORA_MIN_SEG / DEMORA_MAX_SEG  opcionales (1 y 4): "escribiendo…" antes de atender un comando.
  *   LIMITE_TEXTOS_POR_CHAT    opcional (6): mensajes de texto por minuto en cada chat.
@@ -21,6 +23,7 @@ import makeWASocket, { Browsers, DisconnectReason, jidNormalizedUser, normalizeM
 import pino from 'pino';
 import { crearSalida, ErrorApi, linkDeSalida, modificarSalida, obtenerResultado, obtenerSalida } from './api.js';
 import { useMySQLAuthState } from './auth-mysql.js';
+import { esEnVivo, seCongelo, timestampMs } from './conexion.js';
 import { crearLimitador, demoraAlAzar } from './limite.js';
 import {
   AYUDA,
@@ -60,16 +63,87 @@ if (!process.env.API_URL) throw new Error('Falta API_URL');
 
 let estado = 'iniciando';
 let sock;
+let conectadoDesde = 0; // cuándo se abrió la conexión actual (para ignorar mensajes viejos)
+let reconectando = false;
+let esperandoConexion = []; // resolvers de /despertar
 
-// Health check para Laravel Cloud. Siempre 200: mientras espera la vinculación también está "sano".
-createServer((req, res) => {
-  if (req.url === '/up') {
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ whatsapp: estado }));
-  } else {
-    res.writeHead(404).end();
+/**
+ * Laravel Cloud hiberna el entorno y lo despierta con un request HTTP, restaurando el proceso
+ * tal como estaba. La conexión con WhatsApp no sobrevive: hay que rehacerla.
+ * El "latido" detecta ese congelamiento (el reloj salta) y fuerza la reconexión.
+ */
+let ultimoLatido = Date.now();
+setInterval(() => {
+  if (seCongelo(ultimoLatido)) {
+    logger.info('El proceso estuvo congelado (hibernación): reconecto');
+    forzarReconexion();
   }
+  ultimoLatido = Date.now();
+}, 5_000).unref();
+
+function forzarReconexion() {
+  // Sin sock todavía no arrancó; sin registrar, está esperando el código de vinculación.
+  if (reconectando || !sock || !auth.state.creds.registered) return;
+  reconectando = true;
+  estado = 'reconectando';
+  conectadoDesde = 0;
+  sock.end(undefined); // dispara connection.update 'close' → conectar()
+}
+
+/** Espera a que la conexión esté abierta, como mucho `ms`. */
+function esperarConexion(ms) {
+  if (estado === 'conectado') return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(false), ms);
+    esperandoConexion.push(() => {
+      clearTimeout(timer);
+      resolve(true);
+    });
+  });
+}
+
+const json = (res, codigo, datos) => {
+  res.writeHead(codigo, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(datos));
+};
+
+createServer(async (req, res) => {
+  const ruta = (req.url ?? '').split('?')[0];
+
+  // Health check para Laravel Cloud. Siempre 200: mientras espera la vinculación también está "sano".
+  if (ruta === '/up') return json(res, 200, { whatsapp: estado });
+
+  // Lo llama la app del divisor (botón "Activar bot"). El request en sí despierta el entorno;
+  // acá se asegura que la conexión con WhatsApp esté viva y se responde cuando lo está.
+  if (ruta === '/despertar') {
+    if (seCongelo(ultimoLatido)) {
+      ultimoLatido = Date.now();
+      forzarReconexion();
+    }
+    if (estado === 'esperando-vinculacion') {
+      return json(res, 503, { activo: false, whatsapp: estado, mensaje: 'Falta vincular el número del bot (el código está en los logs).' });
+    }
+    const conectado = await esperarConexion(25_000);
+    if (conectado) return json(res, 200, { activo: true, whatsapp: estado, mensaje: 'Bot activo' });
+    return json(res, 503, { activo: false, whatsapp: estado, mensaje: 'El bot no se pudo conectar a WhatsApp. Probá de nuevo en un rato.' });
+  }
+
+  res.writeHead(404).end();
 }).listen(Number(process.env.PORT ?? 8080));
+
+/**
+ * Mientras lo usan, el bot se hace un request a sí mismo (como mucho cada 5 minutos), así
+ * Laravel Cloud cuenta actividad y no lo hiberna en el medio de una salida.
+ */
+const URL_PUBLICA = (process.env.URL_PUBLICA ?? '').replace(/\/+$/, '');
+let ultimoAutoPing = 0;
+function mantenerDespierto() {
+  if (!URL_PUBLICA || Date.now() - ultimoAutoPing < 5 * 60_000) return;
+  ultimoAutoPing = Date.now();
+  fetch(`${URL_PUBLICA}/up`, { signal: AbortSignal.timeout(10_000) }).catch((e) =>
+    logger.warn({ err: e }, 'No se pudo hacer el auto-ping'),
+  );
+}
 
 await prepararTablas();
 const auth = await useMySQLAuthState();
@@ -107,11 +181,15 @@ function conectar() {
 
     if (connection === 'open') {
       estado = 'conectado';
+      conectadoDesde = Date.now();
+      reconectando = false;
       logger.info('Conectado a WhatsApp');
+      for (const avisar of esperandoConexion.splice(0)) avisar();
     }
 
     if (connection === 'close') {
-      estado = 'desconectado';
+      estado = reconectando ? 'reconectando' : 'desconectado';
+      conectadoDesde = 0;
       const codigo = lastDisconnect?.error?.output?.statusCode;
       if (codigo === DisconnectReason.loggedOut) {
         // Desvincularon el dispositivo desde el celular: se borra la sesión y se sale.
@@ -123,8 +201,11 @@ function conectar() {
       if (codigo === DisconnectReason.connectionReplaced) {
         logger.error('Otra instancia se conectó con la misma sesión. ¿Hay más de un proceso corriendo?');
       }
-      logger.info({ codigo }, 'Conexión cerrada, reconectando en 3 s');
-      setTimeout(conectar, 3000);
+      // Si la cerramos a propósito, se reconecta en el acto; si se cayó sola (o falla de nuevo), a los 3 s.
+      const espera = reconectando ? 0 : 3000;
+      reconectando = false;
+      logger.info({ codigo, espera }, 'Conexión cerrada, reconectando');
+      setTimeout(conectar, espera);
     }
   });
 
@@ -250,6 +331,8 @@ const SIN_SALIDA =
 
 async function procesar(msg) {
   if (msg.key.fromMe) return;
+  // Solo mensajes en vivo: lo que se mandó mientras el bot dormía no se procesa.
+  if (!esEnVivo(timestampMs(msg.messageTimestamp), conectadoDesde)) return;
   const chat = msg.key.remoteJid;
   const esGrupo = chat.endsWith('@g.us');
   const ids = idsDelBot();
@@ -258,6 +341,7 @@ async function procesar(msg) {
   const cmd = interpretar(quitarMenciones(textoDe(msg), ids));
   if (!cmd) return;
   logger.info({ comando: cmd.tipo, grupo: esGrupo }, 'Comando recibido');
+  mantenerDespierto();
   await pareceHumano(chat);
 
   const nombreWhatsapp = msg.pushName?.trim() || null;

@@ -86,7 +86,8 @@ Las tablas usan la misma base que la API (`divisor_gastos`), llevan el prefijo `
 ## Estructura
 
 ```
-src/worker.js      # conexión a WhatsApp, health check /up, procesamiento de mensajes
+src/worker.js      # conexión a WhatsApp, /up y /despertar, procesamiento de mensajes
+src/conexion.js    # detectar hibernación y qué mensajes son "en vivo"
 src/comandos.js    # interpretar(), cambios sobre la salida y formatearEstado(): lógica pura, con tests
 src/api.js         # cliente de la API del divisor
 src/auth-mysql.js  # sesión de Baileys en MySQL (el disco de Laravel Cloud se borra en cada deploy)
@@ -103,6 +104,7 @@ test/              # node --test
 | `API_URL` | URL de la app del divisor, con o sin `/api` al final (ej. `https://divisor-gastos-production-vvmpiu.laravel.cloud`). También se usa para armar los links. |
 | `WA_NUMERO` | Número del bot con código de país, solo dígitos (ej. `5491122334455`). |
 | `PORT` | Lo define Laravel Cloud. |
+| `URL_PUBLICA` | Opcional: la URL del worker (ej. `https://divisor-gastos-worker-wpzkch.laravel.cloud`). Si está, mientras lo usan el bot se hace un request a sí mismo cada 5 minutos, para que Laravel Cloud no lo hiberne en el medio de una salida. |
 | `BORRAR_DESPUES_SEG` | Opcional, `60` por defecto. En los grupos, los mensajes de texto del bot se borran solos después de ese tiempo. `0` = no se borran. |
 | `DEMORA_MIN_SEG` / `DEMORA_MAX_SEG` | Opcionales, `1` y `4` por defecto. Antes de atender cada comando, el bot muestra "escribiendo…" durante un tiempo al azar entre esos dos valores. |
 | `LIMITE_TEXTOS_POR_CHAT` | Opcional, `6` por defecto. Mensajes de texto por minuto en cada chat. Pasado el límite, en vez de responder reacciona con ⏳ (el cambio igual se guarda). |
@@ -113,16 +115,32 @@ test/              # node --test
 
 1. Crear un entorno nuevo en la app del divisor, apuntando a la rama `whatsapp-worker`. Runtime: Node.js 22 o más.
 2. Build: `npm ci --audit false`. Start: `node src/worker.js` (levanta el health check en `PORT`). Health check: `/up`. Sin deploy command.
-3. **Exactamente 1 réplica**, sin autoscaling, y con la **hibernación apagada**. Dos procesos con la misma sesión se desconectan entre sí, y si el entorno duerme no llegan los mensajes.
-4. Conectar la base `divisor_gastos` del cluster `personal` y cargar `API_URL` y `WA_NUMERO`.
-5. En el primer deploy, en los logs aparece `CÓDIGO DE VINCULACIÓN: XXXX-XXXX`. En el celular del bot: WhatsApp → Dispositivos vinculados → Vincular un dispositivo → **Vincular con número de teléfono**, e ingresar el código.
-6. Agregar el número del bot al grupo y mandar `@Divisor /cs <nombre>` o `@Divisor /vs <link>`.
+3. **Exactamente 1 réplica**, sin autoscaling. Dos procesos con la misma sesión se desconectan entre sí.
+4. Hibernación: ver abajo. Si está prendida, conviene un tiempo largo (por ejemplo, 60 minutos) y cargar `URL_PUBLICA`.
+5. Conectar la base `divisor_gastos` del cluster `personal` y cargar `API_URL` y `WA_NUMERO`.
+6. En el primer deploy, en los logs aparece `CÓDIGO DE VINCULACIÓN: XXXX-XXXX`. En el celular del bot: WhatsApp → Dispositivos vinculados → Vincular un dispositivo → **Vincular con número de teléfono**, e ingresar el código.
+7. Agregar el número del bot al grupo y mandar `@Divisor /cs <nombre>` o `@Divisor /vs <link>`.
 
 Si se desvincula el dispositivo desde el celular, el bot borra la sesión y se reinicia, y en los logs aparece un código nuevo. Los cambios de código se aplican redesplegando el entorno: la sesión queda en la base, así que no hace falta volver a vincular.
 
+## Hibernación y "Activar bot"
+
+Laravel Cloud despierta un entorno hibernado solo con un request HTTP. Los mensajes de WhatsApp no son requests (el bot mantiene una conexión abierta hacia WhatsApp), así que **mientras el worker duerme no recibe nada**. Para usarlo con hibernación:
+
+- **`GET /despertar`**: el request despierta el entorno, y el bot rehace la conexión con WhatsApp (la que tenía antes de dormirse ya no sirve) y responde cuando está conectado, en 25 segundos como mucho:
+  - `200 {"activo": true, "whatsapp": "conectado", "mensaje": "Bot activo"}`
+  - `503 {"activo": false, "whatsapp": "…", "mensaje": "…"}` si no conectó a tiempo o si falta vincular el número.
+
+  Lo llama la app del divisor con el botón "Activar bot", a través de su propia API (`POST /api/bot/despertar`), así el navegador no habla con el worker.
+- **Se da cuenta solo de que durmió:** cada 5 segundos marca un "latido". Si entre dos latidos pasan más de 15 segundos, el proceso estuvo congelado, y reconecta aunque lo haya despertado otro request (por ejemplo, `/up`).
+- **Solo procesa mensajes en vivo:** lo que se mandó mientras dormía (WhatsApp lo entrega al reconectar) se ignora, igual que cualquier mensaje de más de 2 minutos. Si alguien mandó un comando con el bot dormido, lo tiene que volver a mandar después de activarlo.
+- **No se duerme mientras lo usan:** con `URL_PUBLICA`, cada comando hace que el bot se pegue a sí mismo (como mucho cada 5 minutos), así el tiempo de hibernación se cuenta desde el último uso. Todavía no está confirmado que Laravel Cloud cuente esos requests como actividad: si igual se duerme a los 60 minutos de haberlo activado, es por eso.
+
+Con la hibernación apagada, nada de esto hace falta: el bot está siempre conectado.
+
 ## Si el bot no responde
 
-1. `/up` tiene que decir `"whatsapp":"conectado"`.
+1. `/despertar` (o `/up`) tiene que decir `"whatsapp":"conectado"`. Si el entorno estaba hibernado, los comandos que se mandaron antes de despertarlo no se procesan.
 2. En un grupo, el mensaje tiene que **arrobar al bot** (elegirlo de la lista, no tipear el nombre a mano). En los logs de debug, `mencionaAlBot` tiene que dar `true`.
 3. Los comandos se mandan **desde otro número**, no desde el celular del bot: los mensajes propios del bot se ignoran.
 4. Con `LOG_LEVEL=debug`, cada mensaje que llega deja una línea `Mensaje recibido` y cada comando reconocido deja `Comando recibido`. Si no aparece nada, el mensaje no le llegó al bot.
