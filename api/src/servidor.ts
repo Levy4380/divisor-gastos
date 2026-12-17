@@ -31,7 +31,7 @@ const origenes = (process.env.CORS_ORIGENES ?? '')
   .map((s) => s.trim())
   .filter(Boolean);
 
-const app = crearApp({ repo, origenes, registrar: (l) => console.log(l) });
+const app = crearApp({ repo, origenes, registrar: (l) => console.log(l), urlBot: process.env.BOT_URL || undefined });
 
 // El front compilado se sirve desde la misma app (un solo servicio en Laravel Cloud).
 // Se busca relativo a la carpeta desde la que se arranca (la raíz del repo).

@@ -37,6 +37,9 @@ async function pedir<T>(ruta: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  /** Despierta al bot de WhatsApp y espera a que se conecte (hasta ~30 s). Falla con el motivo si no conecta. */
+  despertarBot: () => pedir<{ activo: true; mensaje: string }>('/bot/despertar', { method: 'POST' }),
+
   crear: (salida: Salida) =>
     pedir<Guardada & { token: string }>('/salidas', { method: 'POST', body: JSON.stringify({ salida }) }),
 

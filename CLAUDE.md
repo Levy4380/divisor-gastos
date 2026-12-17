@@ -86,7 +86,7 @@ api/                    # @divisor/api: Hono + MySQL 8
   src/front.ts          # servirFront(): estáticos + index.html para las rutas del front
   src/migrar.ts         # entrada del deploy command
   src/front.test.ts     # el front servido sin tapar la API
-  src/app.test.ts       # 13 tests; corren en memoria y, con TEST_DATABASE_URL, también contra MySQL real
+  src/app.test.ts       # tests de la API (incluido "Activar bot" con un fetch falso); corren en memoria y, con TEST_DATABASE_URL, también contra MySQL real
 web/                    # @divisor/web: React 19 + Vite
   src/App.tsx           # elige AppLocal o AppRemoto según VITE_MODO
   src/AppLocal.tsx      # sin backend, todo en localStorage (para la página privada)
@@ -124,6 +124,7 @@ Todas las rutas bajo `/api`, respuestas JSON con `Cache-Control: no-store`. Lím
 | GET | `/api/salidas/:token` | `{ salida, version, actualizadaEn }` |
 | PUT | `/api/salidas/:token` | `{ version, salida }` → 200 con la nueva versión, o 409 con lo guardado si la versión no coincide |
 | GET | `/api/salidas/:token/resultado` | `calcular()` hecho en el servidor |
+| POST | `/api/bot/despertar` | Despierta al bot de WhatsApp (`GET {BOT_URL}/despertar`) y espera a que se conecte: 200 `{ activo: true, mensaje }`, 503 `{ activo: false, error }` si no conecta o no hay `BOT_URL`, 502 si el worker no responde |
 
 - **Token:** 24 bytes aleatorios en base64url (32 caracteres). En la base se guarda **solo su sha256** (`salidas.token_hash`). Un token con formato inválido devuelve 404, igual que uno inexistente.
 - **Validación:** `validarForma()` revisa la forma y que las referencias (asignados, pagador, tickets, gastos de un descuento) existan dentro de la salida (400). No se puede guardar como `finalizada` una salida que no pasa `validar()` (422).
@@ -131,6 +132,7 @@ Todas las rutas bajo `/api`, respuestas JSON con `Cache-Control: no-store`. Lím
 - **Tabla:** `salidas(token_hash CHAR(64) pk, datos JSON, version INT, creada_en, actualizada_en DATETIME(3))` + `migraciones(nombre, aplicada_en)`, en utf8mb4.
 - **Concurrencia:** el PUT hace `UPDATE … WHERE version = ?` y el `SELECT` en la misma transacción. Si no actualizó ninguna fila, es conflicto (409). Hay un test con dos guardados simultáneos.
 - **En producción** (`NODE_ENV=production`) la API no arranca sin `DATABASE_URL` y no migra sola: las migraciones las corre el deploy command.
+- **Bot de WhatsApp:** vive en la rama huérfana `whatsapp-worker` (otro entorno de Laravel Cloud, que hiberna). El front no le habla directo: pasa por `/api/bot/despertar`, así no hay CORS y no se expone la URL del worker.
 - No hay endpoint para borrar: en la app, "Quitar de mi lista" solo olvida el link en ese navegador.
 
 ## Sincronización en el front (`useSalidaRemota`)
@@ -147,6 +149,7 @@ Todas las rutas bajo `/api`, respuestas JSON con `Cache-Control: no-store`. Lím
 - **Start:** `node api/dist/servidor.js`. `servirFront()` (`api/src/front.ts`) sirve `web/dist` (o `WEB_DIR`): los archivos que existen tal cual y cualquier otro GET que no sea `/api` ni `/up` devuelve `index.html`. Las rutas de `/api` que no existen siguen respondiendo el 404 en JSON. Si `web/dist` no existe, solo corre la API.
 - **Deploy command:** `npm run migrar`. Health check: `/up`.
 - **Base:** Laravel MySQL `divisor_gastos` en el cluster compartido `personal` (Cloud inyecta `DATABASE_URL`).
+- **`BOT_URL`:** URL del worker de WhatsApp (`https://divisor-gastos-worker-wpzkch.laravel.cloud`). Sin ella, "Activar bot" responde que no está configurado.
 
 La API escucha en `PORT` sin hostname (Cloud prueba por IPv6) y cierra limpio con `SIGTERM`. `CORS_ORIGENES` solo hace falta si alguna vez el front se publica en otro dominio.
 
@@ -160,6 +163,7 @@ El diseño de referencia está en el canvas "Divisor de gastos — flujo mobile"
 - **Gastos:** pestañas "Con precio" / "Sin precio" debajo de "Agregar gasto". Al guardar, se muestra la pestaña donde quedó el gasto.
 - **Gente:** cada persona tiene "ver" (abre sus gastos, con las mismas dos pestañas y su parte de cada descuento, vía `detallePersona()`) y "quitar" (deshabilitado si tiene gastos o pagos).
 - **Tickets y pagos:** "Agregar" abre una hoja. Cada fila se edita o borra desde su hoja. Borrar un ticket deja sin ticket a sus gastos, descuentos y pagos.
+- **Activar bot:** ícono de robot (`Bot`) en la cabecera de la lista y de cada salida. Abre una hoja que llama a `/api/bot/despertar` y muestra "Activando…" → "Bot activo" o el error con "Reintentar". La hoja se monta con un portal en `body`, porque el botón vive dentro de la cabecera (texto blanco, sticky). Componente: `web/src/componentes/ActivarBot.tsx`.
 - **Final:** una fila por persona con el saldo a la derecha y "Consumió · Pagó" debajo. Las transferencias van en columnas fijas.
 
 ## Decisiones de implementación

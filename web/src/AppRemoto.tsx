@@ -4,6 +4,7 @@ import { salidaEjemplo, type Salida } from '@divisor/logica';
 import { nuevoId, useSalidas } from './almacen';
 import { api } from './api';
 import { FormNuevaSalida } from './AppLocal';
+import { BotonActivarBot } from './componentes/ActivarBot';
 import { Hoja, Vacio } from './componentes/comunes';
 import { VistaSalida, fechaCorta, salidaVacia } from './componentes/VistaSalida';
 import { tokenDeLaUrl, urlCompartir, useLinks } from './links';
@@ -80,6 +81,7 @@ function ListaRemota({ onAbrir, linksApi }: { onAbrir: (t: string) => void; link
     <div className="app">
       <header className="cabecera cabecera-inicio">
         <h1>Divisor de gastos</h1>
+        <BotonActivarBot />
       </header>
       <main>
         <FormNuevaSalida ocupado={ocupado} onCrear={(nombre) => crear(salidaVacia(nuevoId(), nombre))} />
@@ -168,9 +170,12 @@ function SalidaCompartida({ token, onVolver, linksApi }: { token: string; onVolv
           },
         }}
         accionesCabecera={
-          <button className="btn-icono" onClick={() => setCompartir(true)} aria-label="Compartir" title="Compartir">
-            <Share2 size={21} />
-          </button>
+          <>
+            <BotonActivarBot />
+            <button className="btn-icono" onClick={() => setCompartir(true)} aria-label="Compartir" title="Compartir">
+              <Share2 size={21} />
+            </button>
+          </>
         }
         barraEstado={
           <>
