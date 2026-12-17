@@ -11,6 +11,7 @@
  *   cargar-gasto [2x] <descripción> [precio] [para Nombre, Nombre | para todos]
  *   cargar-pago <monto> [de <nombre>]
  *   estado
+ *   participantes                      lista y arroba a los que tienen WhatsApp vinculado
  *   divisor-ayuda
  * Cada uno tiene una versión corta: ver ATAJOS.
  */
@@ -29,6 +30,7 @@ export const AYUDA = [
   '• `estado` (`/status`): cuánto va cada uno y el link de la salida.',
   '',
   '*Gente*',
+  '• `participantes` (`/p`): la lista, arrobando a cada uno.',
   '• `sumar-participante` (`/sp`): te suma con tu nombre de WhatsApp.',
   '• `sumar-participante Fer` (`/sp Fer`): suma a otra persona.',
   '• `soy Levy`: si ya estabas cargado con otro nombre, te reconozco como Levy.',
@@ -118,6 +120,7 @@ export const ATAJOS = {
   '/cg': 'cargar-gasto',
   '/cp': 'cargar-pago',
   '/ayuda': 'divisor-ayuda',
+  '/p': 'participantes',
 };
 
 /**
@@ -136,6 +139,8 @@ export function interpretar(texto) {
     case 'estado':
       // "estado" solo, para no reaccionar a frases que empiezan con esa palabra.
       return argumentos ? null : { tipo: 'estado' };
+    case 'participantes':
+      return argumentos ? null : { tipo: 'participantes' };
     case 'desvincular-salida':
       return { tipo: 'desvincular' };
     case 'vincular-salida':
@@ -367,4 +372,29 @@ export function formatearEstado(salida, resultado, link) {
 
   r.push('', link);
   return r.join('\n');
+}
+
+/**
+ * Lista de participantes para `participantes`. Arroba a los que tienen WhatsApp vinculado.
+ * `vinculos`: [{ usuario: JID, participanteId }], del más nuevo al más viejo.
+ * `dominio`: "lid" o "s.whatsapp.net", el tipo de id preferido para arrobar en este chat.
+ * @returns {{ texto: string, menciones: string[] }}
+ */
+export function formatearParticipantes(salida, vinculos, dominio) {
+  if (!salida.participantes.length) {
+    return { texto: `*${salida.nombre}* no tiene participantes todavía. Sumate con \`/sp\`.`, menciones: [] };
+  }
+  const menciones = [];
+  const lineas = salida.participantes.map((p) => {
+    const suyos = vinculos.filter((v) => v.participanteId === p.id).map((v) => v.usuario);
+    const jid = suyos.find((j) => j.endsWith(`@${dominio}`)) ?? suyos[0];
+    if (!jid) return `• ${p.nombre} _(sin WhatsApp vinculado)_`;
+    if (!menciones.includes(jid)) menciones.push(jid);
+    return `• ${p.nombre}: @${jid.split('@')[0]}`;
+  });
+  const texto = [`*Participantes de ${salida.nombre}* (${salida.participantes.length})`, '', ...lineas];
+  if (lineas.some((l) => l.includes('sin WhatsApp vinculado'))) {
+    texto.push('', 'Los que no están vinculados pueden mandar `/sp` (si no están) o `soy <nombre>`.');
+  }
+  return { texto: texto.join('\n'), menciones };
 }

@@ -57,12 +57,16 @@ export async function prepararTablaParticipantes() {
   ) DEFAULT CHARSET=utf8mb4`);
 }
 
-/** Ids de participante vinculados a cualquiera de los ids de esa persona, del más nuevo al más viejo. */
+/**
+ * Ids de participante vinculados a cualquiera de los JIDs de esa persona, del más nuevo al más viejo.
+ * También busca por la parte de usuario sola, que es como se guardaba antes.
+ */
 export async function participantesDe(token, usuarios) {
   if (!usuarios.length) return [];
+  const claves = [...new Set([...usuarios, ...usuarios.map((u) => u.split('@')[0])])];
   const [filas] = await pool.query(
     'SELECT participante_id FROM wa_participantes WHERE token = ? AND usuario IN (?) ORDER BY vinculado_en DESC',
-    [token, usuarios],
+    [token, claves],
   );
   return filas.map((f) => f.participante_id);
 }
@@ -75,4 +79,13 @@ export async function vincularParticipante(token, usuarios, participanteId) {
       [token, usuario, participanteId],
     );
   }
+}
+
+/** Todos los vínculos de una salida: [{ usuario: JID, participanteId }]. */
+export async function vinculosDeSalida(token) {
+  const [filas] = await pool.query(
+    "SELECT usuario, participante_id FROM wa_participantes WHERE token = ? AND usuario LIKE '%@%' ORDER BY vinculado_en DESC",
+    [token],
+  );
+  return filas.map((f) => ({ usuario: f.usuario, participanteId: f.participante_id }));
 }

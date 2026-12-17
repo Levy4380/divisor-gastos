@@ -12,6 +12,7 @@ Usa [Baileys](https://github.com/WhiskeySockets/Baileys): se conecta como un **d
 @Divisor /cg 2x pinta 9.499         (va a quien lo manda)
 @Divisor /cg papas 19.999 para todos
 @Divisor /cp 50.000
+@Divisor /p                         (lista y arroba a todos)
 @Divisor /status
 ```
 
@@ -28,6 +29,7 @@ Los precios faltantes, los descuentos y los tickets se completan desde la app, c
 | `desvincular-salida` | `/ds` | Desconecta el chat de su salida. La salida no se borra: sigue en la app con todos sus gastos. |
 | `sumar-participante` | `/sp` | Suma a quien lo manda, con su nombre de WhatsApp, y lo reconoce para lo que cargue sin nombre. Si ya había alguien con ese nombre, no lo duplica: solo lo reconoce. |
 | `sumar-participante Fer` | `/sp Fer` | Suma a otra persona. Si ya hay alguien con ese nombre, lo rechaza. |
+| `participantes` | `/p` | Lista los participantes de la salida y **arroba** a los que tienen WhatsApp vinculado (por `/sp`, `soy` o porque su nombre de WhatsApp coincide). Los demás aparecen como "sin WhatsApp vinculado". Solo la palabra, sin nada más. |
 | `soy Levy` |  | Para quien ya estaba en la salida con otro nombre (por ejemplo, cargado desde la app): desde ahí, lo que mande sin nombre va a Levy. |
 | `cargar-gasto birra 9.499` | `/cg` | Agrega un gasto **de quien lo manda**. El precio es **por unidad** y es opcional (sin precio queda en "Sin precio"). Se ignoran "pesos" o "$" al final. |
 | `cargar-gasto 2x pinta 9.499 para Levy, Fer` | `/cg` | Con cantidad (`2x`, `x2` o `2`) y para otros (separados por coma o "y"). |
@@ -70,7 +72,7 @@ Las tablas usan la misma base que la API (`divisor_gastos`), llevan el prefijo `
 |---|---|
 | `wa_auth` | La sesión de WhatsApp (claves de cifrado). Si se borra, hay que volver a vincular el número. |
 | `wa_chats` | Qué salida está conectada a cada chat (JID del chat → token). |
-| `wa_participantes` | Qué participante es cada persona de WhatsApp, por salida (token + id de WhatsApp → id de participante). |
+| `wa_participantes` | Qué participante es cada persona de WhatsApp, por salida (token + JID de WhatsApp → id de participante). Se guarda el JID completo (`…@s.whatsapp.net` o `…@lid`) para poder arrobar. |
 
 `wa_chats` y `wa_participantes` guardan el token de la salida tal cual, porque el bot lo necesita para llamar a la API. En la tabla `salidas` de la API, en cambio, solo se guarda su hash.
 

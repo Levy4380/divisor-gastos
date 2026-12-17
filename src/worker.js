@@ -12,7 +12,7 @@
  *   LOG_LEVEL     opcional; con `debug` se loguea cada mensaje que llega (sin el texto).
  */
 import { createServer } from 'node:http';
-import makeWASocket, { Browsers, DisconnectReason, normalizeMessageContent } from 'baileys';
+import makeWASocket, { Browsers, DisconnectReason, jidNormalizedUser, normalizeMessageContent } from 'baileys';
 import pino from 'pino';
 import { crearSalida, ErrorApi, linkDeSalida, modificarSalida, obtenerResultado, obtenerSalida } from './api.js';
 import { useMySQLAuthState } from './auth-mysql.js';
@@ -22,6 +22,7 @@ import {
   agregarPago,
   buscarParaSoy,
   formatearEstado,
+  formatearParticipantes,
   identificarRemitente,
   interpretar,
   mencionaAlBot,
@@ -33,6 +34,7 @@ import {
 import {
   desvincularChat,
   participantesDe,
+  vinculosDeSalida,
   prepararTablas,
   tokenDelChat,
   vincularChat,
@@ -160,11 +162,14 @@ function idsDelBot() {
 const reaccionar = (msg, emoji) => sock.sendMessage(msg.key.remoteJid, { react: { text: emoji, key: msg.key } });
 const responder = (msg, texto) => sock.sendMessage(msg.key.remoteJid, { text: texto }, { quoted: msg });
 
-/** Ids con los que WhatsApp identifica a quien manda el mensaje (número y/o LID). */
+/**
+ * JIDs con los que WhatsApp identifica a quien manda el mensaje (número y/o LID), sin el dispositivo.
+ * Se guardan completos (con dominio) para poder arrobar a la persona después.
+ */
 function usuariosDe(msg) {
   const k = msg.key;
   const jids = k.remoteJid?.endsWith('@g.us') ? [k.participant, k.participantAlt] : [k.remoteJid, k.remoteJidAlt];
-  return [...new Set(jids.filter(Boolean).map(usuarioDeJid).filter(Boolean))];
+  return [...new Set(jids.filter(Boolean).map(jidNormalizedUser))];
 }
 
 const SIN_SALIDA =
@@ -230,6 +235,14 @@ async function procesar(msg) {
       case 'estado': {
         const [{ salida }, resultado] = await Promise.all([obtenerSalida(token), obtenerResultado(token)]);
         return await responder(msg, formatearEstado(salida, resultado, linkDeSalida(token)));
+      }
+
+      case 'participantes': {
+        const [{ salida }, vinculos] = await Promise.all([obtenerSalida(token), vinculosDeSalida(token)]);
+        // Se arroba con el mismo tipo de id (número o LID) con el que escribe la gente en este chat.
+        const dominio = (msg.key.participant ?? msg.key.remoteJid).split('@')[1];
+        const { texto, menciones } = formatearParticipantes(salida, vinculos, dominio);
+        return await sock.sendMessage(chat, { text: texto, mentions: menciones }, { quoted: msg });
       }
 
       case 'sumar': {

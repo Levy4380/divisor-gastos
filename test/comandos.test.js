@@ -8,6 +8,7 @@ import {
   extraerToken,
   formatear,
   formatearEstado,
+  formatearParticipantes,
   identificarRemitente,
   interpretar,
   mencionaAlBot,
@@ -225,10 +226,33 @@ test('atajos', () => {
   assert.deepEqual(interpretar('/vs ' + TOKEN), { tipo: 'vincular', token: TOKEN });
   assert.deepEqual(interpretar('/ds'), { tipo: 'desvincular' });
   assert.deepEqual(interpretar('/ayuda'), { tipo: 'ayuda' });
+  assert.deepEqual(interpretar('/p'), { tipo: 'participantes' });
+  assert.deepEqual(interpretar('Participantes'), { tipo: 'participantes' });
+  assert.equal(interpretar('participantes de la juntada'), null);
   assert.equal(interpretar('/otro'), null);
 });
 
 test('la ayuda menciona todos los atajos', async () => {
   const { AYUDA, ATAJOS } = await import('../src/comandos.js');
   for (const atajo of Object.keys(ATAJOS)) assert.ok(AYUDA.includes(atajo), atajo);
+});
+
+test('formatearParticipantes arroba a los vinculados, con el tipo de id del chat', () => {
+  const s = { ...salida(), participantes: [...salida().participantes, { id: 'm', nombre: 'Maza' }] };
+  const vinculos = [
+    { usuario: '111@lid', participanteId: 'l' },
+    { usuario: '5491111@s.whatsapp.net', participanteId: 'l' },
+    { usuario: '5492222@s.whatsapp.net', participanteId: 'f' },
+  ];
+  const { texto, menciones } = formatearParticipantes(s, vinculos, 'lid');
+  assert.deepEqual(menciones, ['111@lid', '5492222@s.whatsapp.net']);
+  assert.match(texto, /Participantes de Patagonia\* \(3\)/);
+  assert.match(texto, /• Levy: @111\n/);
+  assert.match(texto, /• Fér: @5492222/);
+  assert.match(texto, /Maza _\(sin WhatsApp vinculado\)_/);
+  assert.match(texto, /soy <nombre>/);
+
+  const otra = formatearParticipantes(s, vinculos, 's.whatsapp.net');
+  assert.deepEqual(otra.menciones, ['5491111@s.whatsapp.net', '5492222@s.whatsapp.net']);
+  assert.match(formatearParticipantes({ ...s, participantes: [] }, [], 'lid').texto, /no tiene participantes/);
 });
