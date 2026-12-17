@@ -1,6 +1,7 @@
 /** Cliente mínimo de la API del divisor (la rama main). */
 
-const BASE = (process.env.API_URL ?? '').replace(/\/+$/, '');
+// Acepta la URL con o sin /api al final: https://app.laravel.cloud o https://app.laravel.cloud/api
+const BASE = (process.env.API_URL ?? '').replace(/\/+$/, '').replace(/\/api$/, '');
 
 export class ErrorApi extends Error {
   constructor(status, mensaje) {
