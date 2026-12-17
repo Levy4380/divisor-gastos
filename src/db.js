@@ -21,6 +21,7 @@ export async function prepararTablas() {
     token VARCHAR(64) NOT NULL,
     vinculado_en DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
   ) DEFAULT CHARSET=utf8mb4`);
+  await prepararTablaParticipantes();
 }
 
 /** Token de la salida vinculada a un chat (grupo o privado), o null. */
@@ -40,4 +41,38 @@ export async function vincularChat(jid, token) {
 export async function desvincularChat(jid) {
   const [r] = await pool.query('DELETE FROM wa_chats WHERE chat_jid = ?', [jid]);
   return r.affectedRows > 0;
+}
+
+/**
+ * Qué participante es cada persona de WhatsApp, por salida. Una persona puede aparecer con
+ * más de un id (número y LID), así que se guarda una fila por id.
+ */
+export async function prepararTablaParticipantes() {
+  await pool.query(`CREATE TABLE IF NOT EXISTS wa_participantes (
+    token VARCHAR(64) NOT NULL,
+    usuario VARCHAR(128) NOT NULL,
+    participante_id VARCHAR(100) NOT NULL,
+    vinculado_en DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (token, usuario)
+  ) DEFAULT CHARSET=utf8mb4`);
+}
+
+/** Ids de participante vinculados a cualquiera de los ids de esa persona, del más nuevo al más viejo. */
+export async function participantesDe(token, usuarios) {
+  if (!usuarios.length) return [];
+  const [filas] = await pool.query(
+    'SELECT participante_id FROM wa_participantes WHERE token = ? AND usuario IN (?) ORDER BY vinculado_en DESC',
+    [token, usuarios],
+  );
+  return filas.map((f) => f.participante_id);
+}
+
+export async function vincularParticipante(token, usuarios, participanteId) {
+  for (const usuario of usuarios) {
+    await pool.query(
+      `INSERT INTO wa_participantes (token, usuario, participante_id) VALUES (?, ?, ?)
+       ON DUPLICATE KEY UPDATE participante_id = VALUES(participante_id), vinculado_en = CURRENT_TIMESTAMP(3)`,
+      [token, usuario, participanteId],
+    );
+  }
 }

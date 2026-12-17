@@ -1,6 +1,22 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { agregarGasto, extraerToken, interpretar, mencionaAlBot, parsearMonto, quitarMenciones, usuarioDeJid } from '../src/comandos.js';
+import {
+  agregarGasto,
+  agregarPago,
+  buscarParaSoy,
+  buscarPorNombre,
+  extraerToken,
+  formatear,
+  formatearEstado,
+  identificarRemitente,
+  interpretar,
+  mencionaAlBot,
+  parsearMonto,
+  quitarMenciones,
+  salidaNueva,
+  sumarParticipante,
+  usuarioDeJid,
+} from '../src/comandos.js';
 
 const TOKEN = 'abcdefghijklmnopqrstuvwxyz012-_9';
 
@@ -94,4 +110,108 @@ test('quitarMenciones deja el comando listo para interpretar', () => {
   assert.equal(interpretar(texto).precioUnitario, 949900);
   assert.equal(quitarMenciones('cargar-gasto birra @5491100000000', BOT), 'cargar-gasto birra');
   assert.equal(quitarMenciones('hola @111 y @987654321', BOT), 'hola @111 y');
+});
+
+test('formatear en es-AR', () => {
+  assert.equal(formatear(3024650), '$30.246,50');
+  assert.equal(formatear(0), '$0');
+  assert.equal(formatear(-20000), '−$200');
+});
+
+test('interpretar los comandos nuevos', () => {
+  assert.deepEqual(interpretar('crear-salida Patagonia 17/12'), { tipo: 'crear', nombre: 'Patagonia 17/12' });
+  assert.deepEqual(interpretar('crear-salida'), { tipo: 'crear', nombre: null });
+  assert.deepEqual(interpretar('sumar-participante'), { tipo: 'sumar', nombre: null });
+  assert.deepEqual(interpretar('sumar-participante Juan Pablo'), { tipo: 'sumar', nombre: 'Juan Pablo' });
+  assert.deepEqual(interpretar('soy Levy'), { tipo: 'soy', nombre: 'Levy' });
+  assert.equal(interpretar('soy').tipo, 'error');
+  assert.deepEqual(interpretar('Estado'), { tipo: 'estado' });
+  assert.equal(interpretar('estado de la cuenta?'), null);
+  assert.deepEqual(interpretar('cargar-pago 200 de levy'), { tipo: 'pago', monto: 20000, de: 'levy' });
+  assert.deepEqual(interpretar('cargar-pago $20.000,50'), { tipo: 'pago', monto: 2000050, de: null });
+  assert.equal(interpretar('cargar-pago de levy').tipo, 'error');
+  assert.equal(interpretar('cargar-pago 0').tipo, 'error');
+});
+
+test('salidaNueva usa la fecha de Argentina y un nombre por defecto', () => {
+  // 17/12 a las 23:30 en Buenos Aires ya es 18/12 en UTC.
+  const s = salidaNueva(null, new Date('2026-12-18T02:30:00Z'));
+  assert.equal(s.fecha, '2026-12-17');
+  assert.equal(s.nombre, 'Salida 17/12');
+  assert.equal(salidaNueva('Patagonia').nombre, 'Patagonia');
+});
+
+test('identificarRemitente: primero el vínculo, después el nombre de WhatsApp', () => {
+  const s = salida();
+  assert.equal(identificarRemitente(s, ['f'], 'Levy').id, 'f');
+  assert.equal(identificarRemitente(s, ['borrado'], 'levy').id, 'l');
+  assert.equal(identificarRemitente(s, [], 'Fer').id, 'f');
+  assert.equal(identificarRemitente(s, [], 'Tomás'), null);
+  assert.equal(identificarRemitente(s, [], null), null);
+});
+
+test('sumarParticipante sin nombre usa el de WhatsApp y no duplica', () => {
+  const r = sumarParticipante(salida(), { nombre: null }, 'Maza');
+  assert.equal(r.participante.nombre, 'Maza');
+  assert.equal(r.esElRemitente, true);
+  assert.equal(r.salida.participantes.length, 3);
+
+  const ya = sumarParticipante(salida(), { nombre: null }, 'levy');
+  assert.equal(ya.yaExistia, true);
+  assert.equal(ya.salida, undefined);
+
+  assert.match(sumarParticipante(salida(), { nombre: 'LEVY' }, 'Otro').error, /ya está/);
+  assert.match(sumarParticipante(salida(), { nombre: null }, null).error, /nombre/);
+});
+
+test('buscarParaSoy', () => {
+  assert.equal(buscarParaSoy(salida(), { nombre: 'fer' }).participante.id, 'f');
+  assert.match(buscarParaSoy(salida(), { nombre: 'Maza' }).error, /Maza/);
+});
+
+test('gasto sin "para" va a quien lo manda, y si no se sabe quién es se rechaza', () => {
+  const cmd = interpretar('cargar-gasto birra 200 pesos');
+  assert.deepEqual(agregarGasto(salida(), cmd, { id: 'l', nombre: 'Levy' }).gasto.asignados, ['l']);
+  assert.match(agregarGasto(salida(), cmd, null).error, /sumar-participante/);
+  assert.deepEqual(agregarGasto(salida(), interpretar('cargar-gasto papas para todos')).gasto.asignados, ['l', 'f']);
+});
+
+test('agregarPago: "de" o quien lo manda', () => {
+  const s = salida();
+  const r = agregarPago(s, interpretar('cargar-pago 200 de fer'), null);
+  assert.deepEqual(r.pago, { id: r.pago.id, participanteId: 'f', monto: 20000, ticketId: null, nota: '' });
+  assert.equal(agregarPago(s, interpretar('cargar-pago 200'), { id: 'l', nombre: 'Levy' }).pago.participanteId, 'l');
+  assert.match(agregarPago(s, interpretar('cargar-pago 200'), null).error, /No sé quién sos/);
+  assert.match(agregarPago(s, interpretar('cargar-pago 200 de Maza'), null).error, /Maza/);
+});
+
+test('formatearEstado', () => {
+  const s = salida();
+  const texto = formatearEstado(
+    s,
+    {
+      totalConsumido: 3000000,
+      totalPagado: 1000000,
+      lineas: [
+        { participanteId: 'l', nombre: 'Levy', consumido: 1000000, pagado: 1000000, saldo: 0 },
+        { participanteId: 'f', nombre: 'Fér', consumido: 2000000, pagado: 0, saldo: -2000000 },
+      ],
+      transferencias: [],
+      validacion: { errores: ['"papas" no tiene precio.'], advertencias: [] },
+    },
+    'https://app/?s=x',
+  );
+  assert.match(texto, /\*Patagonia\*/);
+  assert.match(texto, /Levy\*: consumió \$10\.000, pagó \$10\.000 → está justo/);
+  assert.match(texto, /Fér\*: consumió \$20\.000, pagó \$0 → pone \$20\.000/);
+  assert.match(texto, /no tiene precio/);
+  assert.ok(texto.endsWith('https://app/?s=x'));
+});
+
+test('buscarPorNombre: exacto o por palabra si no hay ambigüedad', () => {
+  const s = { ...salida(), participantes: [{ id: 'a', nombre: 'Tomás Levy' }, { id: 'b', nombre: 'Juan Levy' }, { id: 'c', nombre: 'Fer Maza' }] };
+  assert.equal(buscarPorNombre(s, 'tomas levy').id, 'a');
+  assert.equal(buscarPorNombre(s, 'maza').id, 'c');
+  assert.equal(buscarPorNombre(s, 'levy'), undefined); // dos Levy
+  assert.equal(buscarPorNombre(s, 'lev'), undefined);
 });

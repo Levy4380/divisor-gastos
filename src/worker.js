@@ -1,7 +1,7 @@
 /**
  * Bot de WhatsApp del divisor de gastos.
  * Se conecta como dispositivo vinculado (Baileys), escucha los comandos en los chats
- * y carga los gastos en la API. Confirma con una reacción: ✅ salió bien, ❌ falló.
+ * y carga salidas, participantes, gastos y pagos en la API. Confirma con una reacción: ✅ salió bien, ❌ falló.
  *
  * Variables de entorno:
  *   DATABASE_URL  mysql://… (la misma base que la API; Laravel Cloud la inyecta)
@@ -14,10 +14,30 @@
 import { createServer } from 'node:http';
 import makeWASocket, { Browsers, DisconnectReason, normalizeMessageContent } from 'baileys';
 import pino from 'pino';
-import { ErrorApi, modificarSalida, obtenerSalida } from './api.js';
+import { crearSalida, ErrorApi, linkDeSalida, modificarSalida, obtenerResultado, obtenerSalida } from './api.js';
 import { useMySQLAuthState } from './auth-mysql.js';
-import { AYUDA, agregarGasto, interpretar, mencionaAlBot, quitarMenciones, usuarioDeJid } from './comandos.js';
-import { desvincularChat, prepararTablas, tokenDelChat, vincularChat } from './db.js';
+import {
+  AYUDA,
+  agregarGasto,
+  agregarPago,
+  buscarParaSoy,
+  formatearEstado,
+  identificarRemitente,
+  interpretar,
+  mencionaAlBot,
+  quitarMenciones,
+  salidaNueva,
+  sumarParticipante,
+  usuarioDeJid,
+} from './comandos.js';
+import {
+  desvincularChat,
+  participantesDe,
+  prepararTablas,
+  tokenDelChat,
+  vincularChat,
+  vincularParticipante,
+} from './db.js';
 
 const logger = pino({ level: process.env.LOG_LEVEL ?? 'info' });
 const NUMERO = (process.env.WA_NUMERO ?? '').replace(/\D/g, '');
@@ -140,6 +160,16 @@ function idsDelBot() {
 const reaccionar = (msg, emoji) => sock.sendMessage(msg.key.remoteJid, { react: { text: emoji, key: msg.key } });
 const responder = (msg, texto) => sock.sendMessage(msg.key.remoteJid, { text: texto }, { quoted: msg });
 
+/** Ids con los que WhatsApp identifica a quien manda el mensaje (número y/o LID). */
+function usuariosDe(msg) {
+  const k = msg.key;
+  const jids = k.remoteJid?.endsWith('@g.us') ? [k.participant, k.participantAlt] : [k.remoteJid, k.remoteJidAlt];
+  return [...new Set(jids.filter(Boolean).map(usuarioDeJid).filter(Boolean))];
+}
+
+const SIN_SALIDA =
+  'Este chat no tiene una salida. Creá una con `crear-salida <nombre>` o conectá una existente con `vincular-salida <link>`.';
+
 async function procesar(msg) {
   if (msg.key.fromMe) return;
   const chat = msg.key.remoteJid;
@@ -151,36 +181,91 @@ async function procesar(msg) {
   if (!cmd) return;
   logger.info({ comando: cmd.tipo, grupo: esGrupo }, 'Comando recibido');
 
+  const nombreWhatsapp = msg.pushName?.trim() || null;
+  const usuarios = usuariosDe(msg);
+
+  const ok = () => reaccionar(msg, '✅');
   const fallar = async (texto) => {
     await reaccionar(msg, '❌');
     await responder(msg, texto);
   };
 
   try {
-    if (cmd.tipo === 'ayuda') return await responder(msg, AYUDA);
-    if (cmd.tipo === 'error') return await fallar(cmd.mensaje);
+    switch (cmd.tipo) {
+      case 'ayuda':
+        return await responder(msg, AYUDA);
 
-    if (cmd.tipo === 'vincular') {
-      if (!cmd.token) return await fallar('Pasame el link de la salida (el de "Compartir"). Ejemplo: `vincular-salida https://…?s=…`');
-      const { salida } = await obtenerSalida(cmd.token);
-      await vincularChat(chat, cmd.token);
-      await reaccionar(msg, '✅');
-      return await responder(msg, `Listo, este chat carga gastos en *${salida.nombre}*.`);
+      case 'error':
+        return await fallar(cmd.mensaje);
+
+      case 'crear': {
+        const { token, salida } = await crearSalida(salidaNueva(cmd.nombre));
+        await vincularChat(chat, token); // reemplaza la que hubiera
+        await ok();
+        return await responder(
+          msg,
+          `Creé *${salida.nombre}* y la conecté a este chat.\nSumense con \`sumar-participante\`.\n\n${linkDeSalida(token)}`,
+        );
+      }
+
+      case 'vincular': {
+        if (!cmd.token) return await fallar('Pasame el link de la salida (el de "Compartir"). Ejemplo: `vincular-salida https://…?s=…`');
+        const { salida } = await obtenerSalida(cmd.token);
+        await vincularChat(chat, cmd.token);
+        await ok();
+        return await responder(msg, `Listo, este chat carga gastos en *${salida.nombre}*.`);
+      }
+
+      case 'desvincular':
+        if (!(await desvincularChat(chat))) return await fallar('Este chat no tenía ninguna salida vinculada.');
+        await ok();
+        return await responder(msg, 'Listo, este chat ya no carga gastos en ninguna salida. La salida sigue existiendo en la app.');
     }
 
-    if (cmd.tipo === 'desvincular') {
-      if (!(await desvincularChat(chat))) return await fallar('Este chat no tenía ninguna salida vinculada.');
-      await reaccionar(msg, '✅');
-      return await responder(msg, 'Listo, este chat ya no carga gastos en ninguna salida. La salida sigue existiendo en la app.');
-    }
+    // El resto de los comandos trabaja sobre la salida vinculada al chat.
+    const token = await tokenDelChat(chat);
+    if (!token) return await fallar(SIN_SALIDA);
 
-    if (cmd.tipo === 'gasto') {
-      const token = await tokenDelChat(chat);
-      if (!token) return await fallar('Este chat no tiene una salida vinculada. Usá `vincular-salida <link>` primero (en grupos, arrobándome).');
-      const r = await modificarSalida(token, (salida) => agregarGasto(salida, cmd));
-      if (r.error) return await fallar(r.error);
-      await reaccionar(msg, '✅');
-      logger.info({ chat: chat.slice(-12) }, 'Gasto cargado');
+    switch (cmd.tipo) {
+      case 'estado': {
+        const [{ salida }, resultado] = await Promise.all([obtenerSalida(token), obtenerResultado(token)]);
+        return await responder(msg, formatearEstado(salida, resultado, linkDeSalida(token)));
+      }
+
+      case 'sumar': {
+        const r = await modificarSalida(token, (salida) => sumarParticipante(salida, cmd, nombreWhatsapp));
+        if (r.error) return await fallar(r.error);
+        if (r.esElRemitente) await vincularParticipante(token, usuarios, r.participante.id);
+        await ok();
+        if (r.yaExistia) return await responder(msg, `Ya estabas como *${r.participante.nombre}*. Listo, ahora te reconozco.`);
+        return;
+      }
+
+      case 'soy': {
+        const { salida } = await obtenerSalida(token);
+        const r = buscarParaSoy(salida, cmd);
+        if (r.error) return await fallar(r.error);
+        await vincularParticipante(token, usuarios, r.participante.id);
+        await ok();
+        return await responder(msg, `Listo, sos *${r.participante.nombre}*. Lo que cargues sin nombre va a tu cuenta.`);
+      }
+
+      case 'gasto':
+      case 'pago': {
+        const vinculados = await participantesDe(token, usuarios);
+        const agregar = cmd.tipo === 'gasto' ? agregarGasto : agregarPago;
+        let remitente = null;
+        const r = await modificarSalida(token, (salida) => {
+          remitente = identificarRemitente(salida, vinculados, nombreWhatsapp);
+          return agregar(salida, cmd, remitente);
+        });
+        if (r.error) return await fallar(r.error);
+        // Si se lo reconoció por el nombre de WhatsApp, se guarda para la próxima.
+        if (remitente && !vinculados.includes(remitente.id)) await vincularParticipante(token, usuarios, remitente.id);
+        await ok();
+        logger.info({ comando: cmd.tipo }, 'Cargado');
+        return;
+      }
     }
   } catch (e) {
     if (e instanceof ErrorApi) return await fallar(e.message);

@@ -1,11 +1,16 @@
 /**
- * Interpretación de los mensajes de WhatsApp. Es lógica pura (sin red ni base),
- * así que se puede testear sola: ver test/comandos.test.js.
+ * Interpretación de los mensajes de WhatsApp y cambios sobre la salida.
+ * Es lógica pura (sin red ni base), así que se puede testear sola: ver test/comandos.test.js.
  *
  * Comandos:
+ *   crear-salida [nombre]
  *   vincular-salida <link o token>
  *   desvincular-salida
+ *   sumar-participante [nombre]        sin nombre: suma a quien lo manda, con su nombre de WhatsApp
+ *   soy <nombre>                       dice qué participante es quien lo manda
  *   cargar-gasto [2x] <descripción> [precio] [para Nombre, Nombre | para todos]
+ *   cargar-pago <monto> [de <nombre>]
+ *   estado
  *   divisor-ayuda
  */
 import { randomUUID } from 'node:crypto';
@@ -13,13 +18,24 @@ import { randomUUID } from 'node:crypto';
 export const AYUDA = [
   '*Divisor de gastos*',
   '',
-  'En los grupos, arrobame al principio: `@Divisor cargar-gasto birra 9.499`. En privado no hace falta.',
+  'En los grupos, arrobame: `@Divisor estado`. En privado no hace falta.',
   '',
-  '• `vincular-salida <link>`: conecta este chat con una salida (el link de "Compartir").',
-  '• `desvincular-salida`: desconecta este chat de su salida (la salida no se borra).',
-  '• `cargar-gasto birra 9.499`: agrega un gasto. El precio es por unidad y es opcional.',
-  '• `cargar-gasto 2x pinta 9.499 para Levy, Fer`: con cantidad y asignados.',
-  '• `cargar-gasto papas 19.999 para todos`: asignado a todos.',
+  '*Salida*',
+  '• `crear-salida Patagonia`: crea una salida nueva y la conecta a este chat.',
+  '• `vincular-salida <link>`: conecta este chat con una salida que ya existe.',
+  '• `desvincular-salida`: desconecta este chat (la salida no se borra).',
+  '• `estado`: cuánto va cada uno y el link de la salida.',
+  '',
+  '*Gente*',
+  '• `sumar-participante`: te suma con tu nombre de WhatsApp.',
+  '• `sumar-participante Fer`: suma a otra persona.',
+  '• `soy Levy`: si ya estabas cargado con otro nombre, te reconozco como Levy.',
+  '',
+  '*Gastos y pagos*',
+  '• `cargar-gasto birra 9.499`: un gasto tuyo. El precio es por unidad y es opcional.',
+  '• `cargar-gasto 2x pinta 9.499 para Levy, Fer`: con cantidad y para otros.',
+  '• `cargar-gasto papas 19.999 para todos`',
+  '• `cargar-pago 20.000`: un pago tuyo. `cargar-pago 20.000 de Levy`: de otro.',
   '',
   'Si sale bien, reacciono con ✅. Si algo falla, con ❌ y te explico por qué.',
 ].join('\n');
@@ -31,6 +47,16 @@ export function parsearMonto(texto) {
   if (!/^\d+(,\d{0,2})?$/.test(limpio)) return null;
   const [enteros, dec = ''] = limpio.split(',');
   return parseInt(enteros, 10) * 100 + parseInt(dec.padEnd(2, '0') || '0', 10);
+}
+
+/** Igual que formatear() de @divisor/logica: 3024650 → "$30.246,50". */
+export function formatear(centavos) {
+  const abs = Math.abs(centavos);
+  const enteros = Math.floor(abs / 100)
+    .toString()
+    .replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  const dec = abs % 100;
+  return `${centavos < 0 ? '−' : ''}$${dec ? `${enteros},${dec.toString().padStart(2, '0')}` : enteros}`;
 }
 
 /** Saca el token de un link `...?s=TOKEN` o de un token suelto (32 caracteres base64url). */
@@ -59,25 +85,72 @@ export function quitarMenciones(texto, idsBot) {
 
 /** Minúsculas y sin tildes, para comparar nombres. */
 export const normalizar = (s) =>
-  s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  (s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+
+const mismoNombre = (salida, nombre) => salida.participantes.find((p) => normalizar(p.nombre) === normalizar(nombre));
+
+/**
+ * Busca un participante por nombre: primero exacto (sin tildes ni mayúsculas) y, si no hay,
+ * por palabra suelta siempre que haya uno solo ("levy" → "Tomás Levy").
+ */
+export function buscarPorNombre(salida, nombre) {
+  const exacto = mismoNombre(salida, nombre);
+  if (exacto) return exacto;
+  const buscado = normalizar(nombre);
+  const candidatos = salida.participantes.filter((p) => normalizar(p.nombre).split(/\s+/).includes(buscado));
+  return candidatos.length === 1 ? candidatos[0] : undefined;
+}
+
+const listaDeNombres = (salida) => salida.participantes.map((p) => p.nombre).join(', ') || 'nadie todavía';
+
+const error = (mensaje) => ({ tipo: 'error', mensaje });
 
 /**
  * Convierte un texto en un comando, o null si el mensaje no es para el bot.
- * @returns {null | {tipo:'ayuda'} | {tipo:'desvincular'} | {tipo:'vincular', token:string|null} |
- *   {tipo:'gasto', descripcion:string, cantidad:number, precioUnitario:number|null, para:string[]|'todos'|null} |
- *   {tipo:'error', mensaje:string}}
+ * `para: null` en un gasto y `de: null` en un pago quieren decir "de quien lo manda".
  */
 export function interpretar(texto) {
   const t = (texto ?? '').trim();
   const [primera = '', ...resto] = t.split(/\s+/);
   const comando = normalizar(primera);
-  const argumentos = resto.join(' ');
+  const argumentos = resto.join(' ').trim();
 
-  if (comando === 'divisor-ayuda') return { tipo: 'ayuda' };
-  if (comando === 'desvincular-salida') return { tipo: 'desvincular' };
-  if (comando === 'vincular-salida') return { tipo: 'vincular', token: extraerToken(argumentos) };
-  if (comando !== 'cargar-gasto') return null;
+  switch (comando) {
+    case 'divisor-ayuda':
+      return { tipo: 'ayuda' };
+    case 'estado':
+      // "estado" solo, para no reaccionar a frases que empiezan con esa palabra.
+      return argumentos ? null : { tipo: 'estado' };
+    case 'desvincular-salida':
+      return { tipo: 'desvincular' };
+    case 'vincular-salida':
+      return { tipo: 'vincular', token: extraerToken(argumentos) };
+    case 'crear-salida':
+      if (argumentos.length > 120) return error('El nombre es muy largo (máximo 120 caracteres).');
+      return { tipo: 'crear', nombre: argumentos || null };
+    case 'sumar-participante':
+      if (argumentos.length > 60) return error('El nombre es muy largo (máximo 60 caracteres).');
+      return { tipo: 'sumar', nombre: argumentos || null };
+    case 'soy':
+      if (!argumentos) return error('Decime con qué nombre estás en la salida. Ejemplo: `soy Levy`');
+      return { tipo: 'soy', nombre: argumentos };
+    case 'cargar-pago':
+      return interpretarPago(argumentos);
+    case 'cargar-gasto':
+      return interpretarGasto(argumentos);
+    default:
+      return null;
+  }
+}
 
+function interpretarPago(argumentos) {
+  const m = argumentos.match(/^(\S+)(?:\s+de\s+(.+))?$/i);
+  const monto = m ? parsearMonto(m[1]) : null;
+  if (!monto) return error('Falta el monto. Ejemplo: `cargar-pago 20.000` o `cargar-pago 20.000 de Levy`');
+  return { tipo: 'pago', monto, de: m[2]?.trim() || null };
+}
+
+function interpretarGasto(argumentos) {
   // "para ..." (la última aparición) separa los asignados.
   let cuerpo = argumentos;
   let para = null;
@@ -113,39 +186,108 @@ export function interpretar(texto) {
   }
 
   const descripcion = tokens.join(' ');
-  if (!descripcion || /^[\d.,$]+$/.test(descripcion)) return { tipo: 'error', mensaje: 'Falta qué es el gasto. Ejemplo: `cargar-gasto birra 9.499`' };
-  if (descripcion.length > 120) return { tipo: 'error', mensaje: 'La descripción es muy larga (máximo 120 caracteres).' };
-  if (cantidad < 1 || cantidad > 10_000) return { tipo: 'error', mensaje: 'La cantidad tiene que estar entre 1 y 10.000.' };
+  if (!descripcion || /^[\d.,$]+$/.test(descripcion))
+    return error('Falta qué es el gasto. Ejemplo: `cargar-gasto birra 9.499`');
+  if (descripcion.length > 120) return error('La descripción es muy larga (máximo 120 caracteres).');
+  if (cantidad < 1 || cantidad > 10_000) return error('La cantidad tiene que estar entre 1 y 10.000.');
 
   return { tipo: 'gasto', descripcion, cantidad, precioUnitario, para };
 }
 
+/** Fecha de hoy (YYYY-MM-DD) en Argentina. */
+export function hoy(ahora = new Date()) {
+  return ahora.toLocaleDateString('sv-SE', { timeZone: 'America/Argentina/Buenos_Aires' });
+}
+
+export function salidaNueva(nombre, ahora = new Date()) {
+  const fecha = hoy(ahora);
+  const [, mes, dia] = fecha.split('-');
+  return {
+    id: randomUUID(),
+    nombre: nombre || `Salida ${dia}/${mes}`,
+    fecha,
+    estado: 'abierta',
+    participantes: [],
+    tickets: [],
+    gastos: [],
+    descuentos: [],
+    pagos: [],
+  };
+}
+
 /**
- * Agrega el gasto a la salida. No modifica la original.
- * @returns {{ salida: object, gasto: object } | { error: string }}
+ * Quién mandó el mensaje, dentro de la salida.
+ * 1) el participante que esa persona ya tiene vinculado (por `soy` o `sumar-participante`);
+ * 2) si no, el participante que se llama igual que su nombre de WhatsApp.
+ * @returns {{ id: string, nombre: string } | null}
  */
-export function agregarGasto(salida, cmd) {
-  if (salida.estado === 'finalizada') {
-    return { error: 'La salida está finalizada. Reabrila desde la app para cargar más gastos.' };
+export function identificarRemitente(salida, idsVinculados, nombreWhatsapp) {
+  for (const id of idsVinculados ?? []) {
+    const p = salida.participantes.find((x) => x.id === id);
+    if (p) return p;
   }
+  return nombreWhatsapp ? (buscarPorNombre(salida, nombreWhatsapp) ?? null) : null;
+}
+
+const noTeConozco = (salida) =>
+  `No sé quién sos en esta salida. Sumate con \`sumar-participante\` o, si ya estás con otro nombre, mandá \`soy <nombre>\`. En la salida están: ${listaDeNombres(salida)}.`;
+
+const finalizada = { error: 'La salida está finalizada. Reabrila desde la app para cambiarla.' };
+
+/**
+ * Suma un participante. Sin nombre, usa el de WhatsApp de quien lo manda y lo vincula con esa persona
+ * (si ya existía alguien con ese nombre, solo lo vincula).
+ * @returns {{ salida?, participante, yaExistia: boolean, esElRemitente: boolean } | { error }}
+ */
+export function sumarParticipante(salida, cmd, nombreWhatsapp) {
+  if (salida.estado === 'finalizada') return finalizada;
+  const esElRemitente = !cmd.nombre;
+  const nombre = (cmd.nombre ?? nombreWhatsapp ?? '').trim().slice(0, 60);
+  if (!nombre) return { error: 'No pude ver tu nombre de WhatsApp. Mandá `sumar-participante <nombre>`.' };
+
+  const existente = mismoNombre(salida, nombre);
+  if (existente) {
+    if (esElRemitente) return { participante: existente, yaExistia: true, esElRemitente };
+    return { error: `${existente.nombre} ya está en la salida.` };
+  }
+  const participante = { id: randomUUID(), nombre };
+  return {
+    salida: { ...salida, participantes: [...salida.participantes, participante] },
+    participante,
+    yaExistia: false,
+    esElRemitente,
+  };
+}
+
+/** `soy <nombre>`: busca el participante para vincularlo con quien lo manda. */
+export function buscarParaSoy(salida, cmd) {
+  const p = buscarPorNombre(salida, cmd.nombre);
+  if (!p) return { error: `No hay nadie llamado ${cmd.nombre}. En la salida están: ${listaDeNombres(salida)}.` };
+  return { participante: p };
+}
+
+/**
+ * Agrega un gasto. Sin "para", queda asignado a quien lo manda (`remitente`), y si no se sabe quién es, se rechaza.
+ * @returns {{ salida, gasto } | { error }}
+ */
+export function agregarGasto(salida, cmd, remitente = null) {
+  if (salida.estado === 'finalizada') return finalizada;
 
   let asignados = [];
   if (cmd.para === 'todos') {
     asignados = salida.participantes.map((p) => p.id);
+    if (!asignados.length) return { error: 'La salida no tiene participantes todavía.' };
   } else if (Array.isArray(cmd.para)) {
     const faltan = [];
     for (const nombre of cmd.para) {
-      const p = salida.participantes.find((x) => normalizar(x.nombre) === normalizar(nombre));
-      if (p) {
-        if (!asignados.includes(p.id)) asignados.push(p.id);
-      } else {
-        faltan.push(nombre);
-      }
+      const p = buscarPorNombre(salida, nombre);
+      if (!p) faltan.push(nombre);
+      else if (!asignados.includes(p.id)) asignados.push(p.id);
     }
-    if (faltan.length) {
-      const hay = salida.participantes.map((p) => p.nombre).join(', ') || 'nadie todavía';
-      return { error: `No encontré a: ${faltan.join(', ')}. En la salida están: ${hay}.` };
-    }
+    if (faltan.length) return { error: `No encontré a: ${faltan.join(', ')}. En la salida están: ${listaDeNombres(salida)}.` };
+  } else {
+    if (!remitente) return { error: noTeConozco(salida) };
+    asignados = [remitente.id];
   }
 
   const gasto = {
@@ -158,4 +300,56 @@ export function agregarGasto(salida, cmd) {
     pagadoPor: null,
   };
   return { salida: { ...salida, gastos: [...salida.gastos, gasto] }, gasto };
+}
+
+/**
+ * Agrega un pago. Sin "de", es de quien lo manda.
+ * @returns {{ salida, pago, participante } | { error }}
+ */
+export function agregarPago(salida, cmd, remitente = null) {
+  if (salida.estado === 'finalizada') return finalizada;
+  let participante = remitente;
+  if (cmd.de) {
+    participante = buscarPorNombre(salida, cmd.de);
+    if (!participante) return { error: `No encontré a ${cmd.de}. En la salida están: ${listaDeNombres(salida)}.` };
+  } else if (!participante) {
+    return { error: noTeConozco(salida) };
+  }
+  const pago = { id: randomUUID(), participanteId: participante.id, monto: cmd.monto, ticketId: null, nota: '' };
+  return { salida: { ...salida, pagos: [...salida.pagos, pago] }, pago, participante };
+}
+
+/**
+ * Resumen para `estado`, con el resultado de GET /api/salidas/:token/resultado.
+ */
+export function formatearEstado(salida, resultado, link) {
+  const r = [];
+  r.push(`*${salida.nombre}*${salida.estado === 'finalizada' ? ' (finalizada)' : ''}`);
+
+  if (!resultado.lineas.length) {
+    r.push('', 'Todavía no hay participantes. Sumate con `sumar-participante`.');
+  } else {
+    r.push(`Consumido: ${formatear(resultado.totalConsumido)} · Pagado: ${formatear(resultado.totalPagado)}`, '');
+    for (const l of resultado.lineas) {
+      const saldo =
+        l.saldo < 0 ? `pone ${formatear(-l.saldo)}` : l.saldo > 0 ? `le devuelven ${formatear(l.saldo)}` : 'está justo';
+      r.push(`• *${l.nombre}*: consumió ${formatear(l.consumido)}, pagó ${formatear(l.pagado)} → ${saldo}`);
+    }
+  }
+
+  if (salida.estado === 'finalizada' && resultado.transferencias.length) {
+    const nombre = (id) => salida.participantes.find((p) => p.id === id)?.nombre ?? '?';
+    r.push('', '*Transferencias*');
+    for (const t of resultado.transferencias) r.push(`• ${nombre(t.de)} le pasa ${formatear(t.monto)} a ${nombre(t.para)}`);
+  }
+
+  const avisos = [...resultado.validacion.errores, ...resultado.validacion.advertencias];
+  if (avisos.length) {
+    r.push('', '*Pendiente*');
+    for (const a of avisos.slice(0, 6)) r.push(`• ${a}`);
+    if (avisos.length > 6) r.push(`• y ${avisos.length - 6} más`);
+  }
+
+  r.push('', link);
+  return r.join('\n');
 }

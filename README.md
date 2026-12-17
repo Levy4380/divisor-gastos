@@ -10,25 +10,36 @@ Usa [Baileys](https://github.com/WhiskeySockets/Baileys): se conecta como un **d
 
 | Mensaje | Qué hace |
 |---|---|
-| `vincular-salida <link>` | Conecta el chat (grupo o privado) con una salida. El link es el de "Compartir" (`…?s=TOKEN`). |
-| `desvincular-salida` | Desconecta el chat de su salida. La salida no se borra: sigue en la app con todos sus gastos. Para cambiar de salida no hace falta: `vincular-salida` con otro link reemplaza la anterior. |
-| `cargar-gasto birra 9.499` | Agrega un gasto. El precio es **por unidad** y es opcional (sin precio queda en "Sin precio"). |
-| `cargar-gasto 2x pinta 9.499 para Levy, Fer` | Con cantidad y asignados (por nombre, sin importar tildes ni mayúsculas). |
+| `crear-salida [nombre]` | Crea una salida nueva (sin nombre: "Salida DD/MM") y la conecta al chat, reemplazando la anterior. Responde con el link. |
+| `vincular-salida <link>` | Conecta el chat con una salida que ya existe. El link es el de "Compartir" (`…?s=TOKEN`). Reemplaza la anterior. |
+| `desvincular-salida` | Desconecta el chat de su salida. La salida no se borra: sigue en la app con todos sus gastos. |
+| `sumar-participante` | Suma a quien lo manda, con su nombre de WhatsApp, y lo reconoce para lo que cargue sin nombre. Si ya había alguien con ese nombre, solo lo reconoce. |
+| `sumar-participante Fer` | Suma a otra persona. |
+| `soy Levy` | Para quien ya estaba en la salida con otro nombre (por ejemplo, cargado desde la app): desde ahí, lo que mande sin nombre va a Levy. |
+| `cargar-gasto birra 9.499` | Agrega un gasto **de quien lo manda**. El precio es **por unidad** y es opcional (sin precio queda en "Sin precio"). |
+| `cargar-gasto 2x pinta 9.499 para Levy, Fer` | Con cantidad y para otros. |
 | `cargar-gasto papas 19.999 para todos` | Asignado a todos los participantes. |
+| `cargar-pago 20.000` | Un pago de quien lo manda. |
+| `cargar-pago 20.000 de Levy` | Un pago de otra persona. |
+| `estado` | Responde con cuánto consumió y pagó cada uno, el saldo, lo pendiente (gastos sin precio, plata que falta) y el link de la salida. Si está finalizada, también las transferencias. |
 | `divisor-ayuda` | Muestra la ayuda. |
+
+**Quién es quien.** Un gasto sin `para` o un pago sin `de` se carga a nombre de quien manda el mensaje. El bot lo reconoce: 1) por `sumar-participante` (sin nombre) o `soy <nombre>`, que quedan guardados por salida; 2) si no, porque su nombre de WhatsApp coincide con el de un participante. Si no lo reconoce, rechaza el gasto y le pide que se sume.
+
+**Nombres.** Se comparan sin tildes ni mayúsculas. Si no hay uno exacto, alcanza con una palabra cuando no hay ambigüedad: `de levy` encuentra a "Tomás Levy", pero no si también está "Juan Levy".
 
 Si sale bien, el bot reacciona con ✅. Si falla, reacciona con ❌ y responde citando el mensaje con el motivo. Cualquier otro mensaje se ignora.
 
-Los gastos se guardan con la API (`GET` + `PUT /api/salidas/:token` con control de versión). Si alguien guardó desde la app en el medio (409), se vuelve a leer y se reintenta, así no se pisan los cambios.
+Todo se guarda con la API (`POST /api/salidas` para crear, `GET /resultado` para `estado`); los cambios, con `GET` + `PUT /api/salidas/:token` y control de versión. Si alguien guardó desde la app en el medio (409), se vuelve a leer y se reintenta, así no se pisan los cambios.
 
 ## Estructura
 
 ```
 src/worker.js      # conexión a WhatsApp, health check /up, procesamiento de mensajes (de a uno)
-src/comandos.js    # interpretar() y agregarGasto(): lógica pura, con tests
+src/comandos.js    # interpretar(), cambios sobre la salida y formatearEstado(): lógica pura, con tests
 src/api.js         # cliente de la API del divisor
 src/auth-mysql.js  # sesión de Baileys en MySQL (el disco de Laravel Cloud se borra en cada deploy)
-src/db.js          # pool mysql2 y tablas wa_auth / wa_chats (se crean solas al arrancar)
+src/db.js          # pool mysql2 y tablas wa_auth / wa_chats / wa_participantes (se crean solas al arrancar)
 test/              # node --test
 ```
 
