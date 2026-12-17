@@ -35,3 +35,9 @@ export async function vincularChat(jid, token) {
     [jid, token],
   );
 }
+
+/** Desvincula el chat. Devuelve true si tenía una salida vinculada. */
+export async function desvincularChat(jid) {
+  const [r] = await pool.query('DELETE FROM wa_chats WHERE chat_jid = ?', [jid]);
+  return r.affectedRows > 0;
+}

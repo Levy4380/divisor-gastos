@@ -16,7 +16,7 @@ import pino from 'pino';
 import { ErrorApi, modificarSalida, obtenerSalida } from './api.js';
 import { useMySQLAuthState } from './auth-mysql.js';
 import { AYUDA, agregarGasto, interpretar } from './comandos.js';
-import { prepararTablas, tokenDelChat, vincularChat } from './db.js';
+import { desvincularChat, prepararTablas, tokenDelChat, vincularChat } from './db.js';
 
 const logger = pino({ level: process.env.LOG_LEVEL ?? 'info' });
 const NUMERO = (process.env.WA_NUMERO ?? '').replace(/\D/g, '');
@@ -135,6 +135,12 @@ async function procesar(msg) {
       await vincularChat(chat, cmd.token);
       await reaccionar(msg, '✅');
       return await responder(msg, `Listo, este chat carga gastos en *${salida.nombre}*.`);
+    }
+
+    if (cmd.tipo === 'desvincular') {
+      if (!(await desvincularChat(chat))) return await fallar('Este chat no tenía ninguna salida vinculada.');
+      await reaccionar(msg, '✅');
+      return await responder(msg, 'Listo, este chat ya no carga gastos en ninguna salida. La salida sigue existiendo en la app.');
     }
 
     if (cmd.tipo === 'gasto') {

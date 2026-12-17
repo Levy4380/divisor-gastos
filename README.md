@@ -9,6 +9,7 @@ Usa [Baileys](https://github.com/WhiskeySockets/Baileys): se conecta como un **d
 | Mensaje | Qué hace |
 |---|---|
 | `vincular-salida <link>` | Conecta el chat (grupo o privado) con una salida. El link es el de "Compartir" (`…?s=TOKEN`). |
+| `desvincular-salida` | Desconecta el chat de su salida. La salida no se borra: sigue en la app con todos sus gastos. Para cambiar de salida no hace falta: `vincular-salida` con otro link reemplaza la anterior. |
 | `cargar-gasto birra 9.499` | Agrega un gasto. El precio es **por unidad** y es opcional (sin precio queda en "Sin precio"). |
 | `cargar-gasto 2x pinta 9.499 para Levy, Fer` | Con cantidad y asignados (por nombre, sin importar tildes ni mayúsculas). |
 | `cargar-gasto papas 19.999 para todos` | Asignado a todos los participantes. |

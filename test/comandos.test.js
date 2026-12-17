@@ -17,6 +17,10 @@ test('extraerToken acepta link o token suelto', () => {
   assert.equal(extraerToken('cualquier cosa'), null);
 });
 
+test('desvincular-salida', () => {
+  assert.deepEqual(interpretar('Desvincular-salida'), { tipo: 'desvincular' });
+});
+
 test('mensajes que no son comandos se ignoran', () => {
   assert.equal(interpretar('che, quién pidió las papas?'), null);
   assert.equal(interpretar(''), null);

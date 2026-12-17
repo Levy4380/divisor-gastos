@@ -4,6 +4,7 @@
  *
  * Comandos:
  *   vincular-salida <link o token>
+ *   desvincular-salida
  *   cargar-gasto [2x] <descripción> [precio] [para Nombre, Nombre | para todos]
  *   divisor-ayuda
  */
@@ -13,6 +14,7 @@ export const AYUDA = [
   '*Divisor de gastos*',
   '',
   '• `vincular-salida <link>`: conecta este chat con una salida (el link de "Compartir").',
+  '• `desvincular-salida`: desconecta este chat de su salida (la salida no se borra).',
   '• `cargar-gasto birra 9.499`: agrega un gasto. El precio es por unidad y es opcional.',
   '• `cargar-gasto 2x pinta 9.499 para Levy, Fer`: con cantidad y asignados.',
   '• `cargar-gasto papas 19.999 para todos`: asignado a todos.',
@@ -43,7 +45,7 @@ export const normalizar = (s) =>
 
 /**
  * Convierte un texto en un comando, o null si el mensaje no es para el bot.
- * @returns {null | {tipo:'ayuda'} | {tipo:'vincular', token:string|null} |
+ * @returns {null | {tipo:'ayuda'} | {tipo:'desvincular'} | {tipo:'vincular', token:string|null} |
  *   {tipo:'gasto', descripcion:string, cantidad:number, precioUnitario:number|null, para:string[]|'todos'|null} |
  *   {tipo:'error', mensaje:string}}
  */
@@ -54,6 +56,7 @@ export function interpretar(texto) {
   const argumentos = resto.join(' ');
 
   if (comando === 'divisor-ayuda') return { tipo: 'ayuda' };
+  if (comando === 'desvincular-salida') return { tipo: 'desvincular' };
   if (comando === 'vincular-salida') return { tipo: 'vincular', token: extraerToken(argumentos) };
   if (comando !== 'cargar-gasto') return null;
 
