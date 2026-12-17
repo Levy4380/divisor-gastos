@@ -10,6 +10,9 @@
  *                 Hace falta para la primera vinculación: el código sale en los logs.
  *   PORT          puerto del health check (/up). Laravel Cloud lo define solo.
  *   LOG_LEVEL     opcional; con `debug` se loguea cada mensaje que llega (sin el texto).
+ *   DEMORA_MIN_SEG / DEMORA_MAX_SEG  opcionales (1 y 4): "escribiendo…" antes de atender un comando.
+ *   LIMITE_TEXTOS_POR_CHAT    opcional (6): mensajes de texto por minuto en cada chat.
+ *   LIMITE_ENVIOS_POR_MINUTO  opcional (30): envíos por minuto en total (textos y reacciones).
  *   BORRAR_DESPUES_SEG  opcional (60 por defecto): en los grupos, los mensajes del bot se borran
  *                 solos después de ese tiempo. 0 = no se borran.
  */
@@ -18,6 +21,7 @@ import makeWASocket, { Browsers, DisconnectReason, jidNormalizedUser, normalizeM
 import pino from 'pino';
 import { crearSalida, ErrorApi, linkDeSalida, modificarSalida, obtenerResultado, obtenerSalida } from './api.js';
 import { useMySQLAuthState } from './auth-mysql.js';
+import { crearLimitador, demoraAlAzar } from './limite.js';
 import {
   AYUDA,
   agregarGasto,
@@ -181,7 +185,31 @@ function idsDelBot() {
   return new Set([sock.user?.id, sock.user?.lid].filter(Boolean).map(usuarioDeJid));
 }
 
-const reaccionar = (msg, emoji) => sock.sendMessage(msg.key.remoteJid, { react: { text: emoji, key: msg.key } });
+/**
+ * Para no parecer un bot ante WhatsApp:
+ * - antes de atender un comando, "escribiendo…" durante 1 a 4 segundos al azar;
+ * - como mucho LIMITE_TEXTOS_POR_CHAT mensajes de texto por minuto en cada chat (si se pasa, reacciona con ⏳);
+ * - como mucho LIMITE_ENVIOS_POR_MINUTO envíos por minuto en total (textos y reacciones; si se pasa, no manda nada).
+ * Los cambios en la salida se guardan igual: el límite es solo sobre lo que el bot manda.
+ */
+const DEMORA_MIN_MS = Number(process.env.DEMORA_MIN_SEG ?? 1) * 1000;
+const DEMORA_MAX_MS = Number(process.env.DEMORA_MAX_SEG ?? 4) * 1000;
+const textosPorChat = crearLimitador({ maximo: Number(process.env.LIMITE_TEXTOS_POR_CHAT ?? 6) });
+const enviosTotales = crearLimitador({ maximo: Number(process.env.LIMITE_ENVIOS_POR_MINUTO ?? 30) });
+const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function pareceHumano(chat) {
+  const ms = demoraAlAzar(DEMORA_MIN_MS, DEMORA_MAX_MS);
+  if (ms <= 0) return;
+  await sock.sendPresenceUpdate('composing', chat).catch(() => {});
+  await esperar(ms);
+  await sock.sendPresenceUpdate('paused', chat).catch(() => {});
+}
+
+async function reaccionar(msg, emoji) {
+  if (!enviosTotales.permitir()) return logger.warn('Límite global de envíos: no reacciono');
+  return sock.sendMessage(msg.key.remoteJid, { react: { text: emoji, key: msg.key } });
+}
 /**
  * En los grupos, los mensajes de texto del bot se borran solos después de BORRAR_DESPUES_SEG
  * (por defecto 60; 0 = no borrar). Las reacciones quedan. Los timers viven en memoria:
@@ -191,6 +219,11 @@ const BORRAR_DESPUES_MS = Number(process.env.BORRAR_DESPUES_SEG ?? 60) * 1000;
 
 async function enviar(msg, contenido) {
   const chat = msg.key.remoteJid;
+  if (!textosPorChat.permitir(chat)) {
+    logger.warn('Límite de mensajes en este chat: reacciono con ⏳ en vez de responder');
+    return reaccionar(msg, '⏳');
+  }
+  if (!enviosTotales.permitir()) return logger.warn('Límite global de envíos: no respondo');
   const enviado = await sock.sendMessage(chat, contenido, { quoted: msg });
   if (BORRAR_DESPUES_MS > 0 && chat.endsWith('@g.us') && enviado?.key) {
     setTimeout(() => {
@@ -225,6 +258,7 @@ async function procesar(msg) {
   const cmd = interpretar(quitarMenciones(textoDe(msg), ids));
   if (!cmd) return;
   logger.info({ comando: cmd.tipo, grupo: esGrupo }, 'Comando recibido');
+  await pareceHumano(chat);
 
   const nombreWhatsapp = msg.pushName?.trim() || null;
   const usuarios = usuariosDe(msg);

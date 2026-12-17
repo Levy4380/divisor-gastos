@@ -68,6 +68,7 @@ Se comparan sin tildes ni mayúsculas. Si no hay uno exacto, alcanza con una pal
 
 - **API:** todo se guarda con la API del divisor. Para crear se usa `POST /api/salidas`, para `estado` se usa `GET /api/salidas/:token/resultado` (el cálculo lo hace el servidor) y los cambios se hacen con `GET` + `PUT /api/salidas/:token` con control de versión. Si alguien guardó desde la app en el medio (409), se vuelve a leer y se reintenta, así no se pisan los cambios.
 - **Orden:** los mensajes se procesan de a uno, en orden de llegada.
+- **Para no parecer un bot:** antes de atender un comando muestra "escribiendo…" de 1 a 4 segundos, y limita cuántos mensajes manda por minuto (por chat y en total). Si se pasa, reacciona con ⏳ o no manda nada, pero el gasto, el pago o el cambio se guardan igual. Además, no sale "en línea" al conectarse y nunca inicia conversaciones. Ver las variables `DEMORA_*` y `LIMITE_*`.
 - **Privacidad:** en un grupo, WhatsApp le manda al bot todos los mensajes, como a cualquier integrante. El bot descarta todo lo que no sea un comando que lo mencione, y no guarda ni loguea el texto de los mensajes.
 
 ### Tablas
@@ -90,6 +91,7 @@ src/comandos.js    # interpretar(), cambios sobre la salida y formatearEstado():
 src/api.js         # cliente de la API del divisor
 src/auth-mysql.js  # sesión de Baileys en MySQL (el disco de Laravel Cloud se borra en cada deploy)
 src/db.js          # pool mysql2 y tablas wa_*
+src/limite.js      # límites de envío por minuto y demora al azar
 test/              # node --test
 ```
 
@@ -102,6 +104,9 @@ test/              # node --test
 | `WA_NUMERO` | Número del bot con código de país, solo dígitos (ej. `5491122334455`). |
 | `PORT` | Lo define Laravel Cloud. |
 | `BORRAR_DESPUES_SEG` | Opcional, `60` por defecto. En los grupos, los mensajes de texto del bot se borran solos después de ese tiempo. `0` = no se borran. |
+| `DEMORA_MIN_SEG` / `DEMORA_MAX_SEG` | Opcionales, `1` y `4` por defecto. Antes de atender cada comando, el bot muestra "escribiendo…" durante un tiempo al azar entre esos dos valores. |
+| `LIMITE_TEXTOS_POR_CHAT` | Opcional, `6` por defecto. Mensajes de texto por minuto en cada chat. Pasado el límite, en vez de responder reacciona con ⏳ (el cambio igual se guarda). |
+| `LIMITE_ENVIOS_POR_MINUTO` | Opcional, `30` por defecto. Envíos por minuto en total (textos y reacciones). Pasado el límite, no manda nada (el cambio igual se guarda). |
 | `LOG_LEVEL` | Opcional. Con `debug`, loguea cada mensaje que llega (sin el texto), para diagnosticar. |
 
 ## Deploy en Laravel Cloud
