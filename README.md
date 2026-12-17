@@ -6,6 +6,8 @@ Usa [Baileys](https://github.com/WhiskeySockets/Baileys): se conecta como un **d
 
 ## Comandos
 
+**En los grupos hay que arrobar al bot**: `@Divisor cargar-gasto birra 9.499`. Sin la mención, el mensaje se ignora aunque empiece con un comando. En un chat privado con el bot no hace falta.
+
 | Mensaje | Qué hace |
 |---|---|
 | `vincular-salida <link>` | Conecta el chat (grupo o privado) con una salida. El link es el de "Compartir" (`…?s=TOKEN`). |
@@ -54,9 +56,10 @@ Si se desvincula el dispositivo desde el celular, el bot borra la sesión y se r
 ## Si el bot no responde
 
 1. `/up` tiene que decir `"whatsapp":"conectado"`.
-2. Los comandos se mandan **desde otro número**, no desde el celular del bot: los mensajes propios del bot se ignoran.
-3. Con `LOG_LEVEL=debug`, cada mensaje que llega deja una línea `Mensaje recibido`, y cada comando reconocido, `Comando recibido`. Si no aparece nada, el mensaje no le llegó al bot.
-4. En un grupo recién creado o recién vinculado, los primeros mensajes a veces no se pueden descifrar (`no se pudo descifrar`). Se arregla solo al rato.
+2. En un grupo, el mensaje tiene que **arrobar al bot** (elegirlo de la lista que aparece al escribir `@`, no tipear el nombre a mano). En los logs de debug, `mencionaAlBot` tiene que dar `true`.
+3. Los comandos se mandan **desde otro número**, no desde el celular del bot: los mensajes propios del bot se ignoran.
+4. Con `LOG_LEVEL=debug`, cada mensaje que llega deja una línea `Mensaje recibido`, y cada comando reconocido, `Comando recibido`. Si no aparece nada, el mensaje no le llegó al bot.
+5. En un grupo recién creado o recién vinculado, los primeros mensajes a veces no se pueden descifrar (`no se pudo descifrar`). Se arregla solo al rato.
 
 ## Desarrollo
 

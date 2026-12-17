@@ -13,6 +13,8 @@ import { randomUUID } from 'node:crypto';
 export const AYUDA = [
   '*Divisor de gastos*',
   '',
+  'En los grupos, arrobame al principio: `@Divisor cargar-gasto birra 9.499`. En privado no hace falta.',
+  '',
   '• `vincular-salida <link>`: conecta este chat con una salida (el link de "Compartir").',
   '• `desvincular-salida`: desconecta este chat de su salida (la salida no se borra).',
   '• `cargar-gasto birra 9.499`: agrega un gasto. El precio es por unidad y es opcional.',
@@ -37,6 +39,22 @@ export function extraerToken(texto) {
   if (enLink) return enLink[1];
   const suelto = texto.trim().match(/^[A-Za-z0-9_-]{32}$/);
   return suelto ? suelto[0] : null;
+}
+
+/** Parte de usuario de un JID: "5491122:3@s.whatsapp.net" → "5491122", "1234@lid" → "1234". */
+export const usuarioDeJid = (jid) => (jid ?? '').split('@')[0].split(':')[0];
+
+/** true si alguno de los JIDs mencionados es el bot (por número o por LID). */
+export function mencionaAlBot(mencionados, idsBot) {
+  return (mencionados ?? []).some((jid) => idsBot.has(usuarioDeJid(jid)));
+}
+
+/** Saca del texto las menciones al bot ("@5491122…"), para poder interpretar el comando. */
+export function quitarMenciones(texto, idsBot) {
+  return (texto ?? '')
+    .replace(/@(\d+)/g, (todo, num) => (idsBot.has(num) ? '' : todo))
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 /** Minúsculas y sin tildes, para comparar nombres. */

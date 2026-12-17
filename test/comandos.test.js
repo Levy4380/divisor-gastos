@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { agregarGasto, extraerToken, interpretar, parsearMonto } from '../src/comandos.js';
+import { agregarGasto, extraerToken, interpretar, mencionaAlBot, parsearMonto, quitarMenciones, usuarioDeJid } from '../src/comandos.js';
 
 const TOKEN = 'abcdefghijklmnopqrstuvwxyz012-_9';
 
@@ -71,4 +71,27 @@ test('agregarGasto avisa si un nombre no existe', () => {
 test('agregarGasto no toca una salida finalizada', () => {
   const r = agregarGasto({ ...salida(), estado: 'finalizada' }, interpretar('cargar-gasto birra 9.499'));
   assert.match(r.error, /finalizada/);
+});
+
+const BOT = new Set(['5491100000000', '987654321']);
+
+test('usuarioDeJid saca dispositivo y dominio', () => {
+  assert.equal(usuarioDeJid('5491100000000:12@s.whatsapp.net'), '5491100000000');
+  assert.equal(usuarioDeJid('987654321@lid'), '987654321');
+});
+
+test('mencionaAlBot reconoce el número o el LID del bot', () => {
+  assert.equal(mencionaAlBot(['5491100000000@s.whatsapp.net'], BOT), true);
+  assert.equal(mencionaAlBot(['987654321@lid'], BOT), true);
+  assert.equal(mencionaAlBot(['111@s.whatsapp.net'], BOT), false);
+  assert.equal(mencionaAlBot([], BOT), false);
+  assert.equal(mencionaAlBot(undefined, BOT), false);
+});
+
+test('quitarMenciones deja el comando listo para interpretar', () => {
+  const texto = quitarMenciones('@987654321 cargar-gasto birra 9.499', BOT);
+  assert.equal(texto, 'cargar-gasto birra 9.499');
+  assert.equal(interpretar(texto).precioUnitario, 949900);
+  assert.equal(quitarMenciones('cargar-gasto birra @5491100000000', BOT), 'cargar-gasto birra');
+  assert.equal(quitarMenciones('hola @111 y @987654321', BOT), 'hola @111 y');
 });

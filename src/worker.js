@@ -16,7 +16,7 @@ import makeWASocket, { Browsers, DisconnectReason, normalizeMessageContent } fro
 import pino from 'pino';
 import { ErrorApi, modificarSalida, obtenerSalida } from './api.js';
 import { useMySQLAuthState } from './auth-mysql.js';
-import { AYUDA, agregarGasto, interpretar } from './comandos.js';
+import { AYUDA, agregarGasto, interpretar, mencionaAlBot, quitarMenciones, usuarioDeJid } from './comandos.js';
 import { desvincularChat, prepararTablas, tokenDelChat, vincularChat } from './db.js';
 
 const logger = pino({ level: process.env.LOG_LEVEL ?? 'info' });
@@ -98,7 +98,14 @@ function conectar() {
   sock.ev.on('messages.upsert', ({ messages, type }) => {
     for (const msg of messages) {
       logger.debug(
-        { type, fromMe: msg.key.fromMe, grupo: msg.key.remoteJid?.endsWith('@g.us'), texto: textoDe(msg) !== null, stub: msg.messageStubType },
+        {
+          type,
+          fromMe: msg.key.fromMe,
+          grupo: msg.key.remoteJid?.endsWith('@g.us'),
+          texto: textoDe(msg) !== null,
+          mencionaAlBot: mencionaAlBot(mencionadosEn(msg), idsDelBot()),
+          stub: msg.messageStubType,
+        },
         'Mensaje recibido',
       );
       // Sin contenido = WhatsApp todavía no le pasó al bot las claves para descifrarlo
@@ -121,15 +128,28 @@ function textoDe(msg) {
   return m?.conversation ?? m?.extendedTextMessage?.text ?? null;
 }
 
+function mencionadosEn(msg) {
+  return normalizeMessageContent(msg.message)?.extendedTextMessage?.contextInfo?.mentionedJid ?? [];
+}
+
+/** El bot puede aparecer mencionado por su número o por su LID. */
+function idsDelBot() {
+  return new Set([sock.user?.id, sock.user?.lid].filter(Boolean).map(usuarioDeJid));
+}
+
 const reaccionar = (msg, emoji) => sock.sendMessage(msg.key.remoteJid, { react: { text: emoji, key: msg.key } });
 const responder = (msg, texto) => sock.sendMessage(msg.key.remoteJid, { text: texto }, { quoted: msg });
 
 async function procesar(msg) {
   if (msg.key.fromMe) return;
-  const cmd = interpretar(textoDe(msg));
-  if (!cmd) return;
   const chat = msg.key.remoteJid;
-  logger.info({ comando: cmd.tipo, grupo: chat.endsWith('@g.us') }, 'Comando recibido');
+  const esGrupo = chat.endsWith('@g.us');
+  const ids = idsDelBot();
+  // En los grupos solo se atiende si arroban al bot; en privado, siempre.
+  if (esGrupo && !mencionaAlBot(mencionadosEn(msg), ids)) return;
+  const cmd = interpretar(quitarMenciones(textoDe(msg), ids));
+  if (!cmd) return;
+  logger.info({ comando: cmd.tipo, grupo: esGrupo }, 'Comando recibido');
 
   const fallar = async (texto) => {
     await reaccionar(msg, '❌');
@@ -156,7 +176,7 @@ async function procesar(msg) {
 
     if (cmd.tipo === 'gasto') {
       const token = await tokenDelChat(chat);
-      if (!token) return await fallar('Este chat no tiene una salida vinculada. Usá `vincular-salida <link>` primero.');
+      if (!token) return await fallar('Este chat no tiene una salida vinculada. Usá `vincular-salida <link>` primero (en grupos, arrobándome).');
       const r = await modificarSalida(token, (salida) => agregarGasto(salida, cmd));
       if (r.error) return await fallar(r.error);
       await reaccionar(msg, '✅');
