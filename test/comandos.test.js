@@ -215,3 +215,20 @@ test('buscarPorNombre: exacto o por palabra si no hay ambigüedad', () => {
   assert.equal(buscarPorNombre(s, 'levy'), undefined); // dos Levy
   assert.equal(buscarPorNombre(s, 'lev'), undefined);
 });
+
+test('atajos', () => {
+  assert.deepEqual(interpretar('/cp 200 de levy'), { tipo: 'pago', monto: 20000, de: 'levy' });
+  assert.deepEqual(interpretar('/cs Patagonia'), { tipo: 'crear', nombre: 'Patagonia' });
+  assert.deepEqual(interpretar('/STATUS'), { tipo: 'estado' });
+  assert.equal(interpretar('/cg birra 9.499').precioUnitario, 949900);
+  assert.deepEqual(interpretar('/sp'), { tipo: 'sumar', nombre: null });
+  assert.deepEqual(interpretar('/vs ' + TOKEN), { tipo: 'vincular', token: TOKEN });
+  assert.deepEqual(interpretar('/ds'), { tipo: 'desvincular' });
+  assert.deepEqual(interpretar('/ayuda'), { tipo: 'ayuda' });
+  assert.equal(interpretar('/otro'), null);
+});
+
+test('la ayuda menciona todos los atajos', async () => {
+  const { AYUDA, ATAJOS } = await import('../src/comandos.js');
+  for (const atajo of Object.keys(ATAJOS)) assert.ok(AYUDA.includes(atajo), atajo);
+});

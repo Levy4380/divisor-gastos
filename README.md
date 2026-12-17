@@ -7,12 +7,12 @@ Usa [Baileys](https://github.com/WhiskeySockets/Baileys): se conecta como un **d
 ## Uso típico en un grupo
 
 ```
-@Divisor crear-salida Patagonia
-@Divisor sumar-participante              (cada uno, para sumarse)
-@Divisor cargar-gasto 2x pinta 9.499     (va a quien lo manda)
-@Divisor cargar-gasto papas 19.999 para todos
-@Divisor cargar-pago 50.000
-@Divisor estado
+@Divisor /cs Patagonia
+@Divisor /sp                        (cada uno, para sumarse)
+@Divisor /cg 2x pinta 9.499         (va a quien lo manda)
+@Divisor /cg papas 19.999 para todos
+@Divisor /cp 50.000
+@Divisor /status
 ```
 
 Los precios faltantes, los descuentos y los tickets se completan desde la app, con el link que devuelven `crear-salida` y `estado`.
@@ -21,21 +21,23 @@ Los precios faltantes, los descuentos y los tickets se completan desde la app, c
 
 **En los grupos hay que arrobar al bot** (elegirlo de la lista que aparece al escribir `@`). Sin la mención, el mensaje se ignora aunque empiece con un comando. En un chat privado con el bot no hace falta.
 
-| Mensaje | Qué hace |
-|---|---|
-| `crear-salida [nombre]` | Crea una salida nueva (sin nombre: "Salida DD/MM", con la fecha de Argentina) y la conecta al chat, reemplazando la anterior. Responde con el link. |
-| `vincular-salida <link>` | Conecta el chat con una salida que ya existe. El link es el de "Compartir" (`…?s=TOKEN`). Reemplaza la anterior. |
-| `desvincular-salida` | Desconecta el chat de su salida. La salida no se borra: sigue en la app con todos sus gastos. |
-| `sumar-participante` | Suma a quien lo manda, con su nombre de WhatsApp, y lo reconoce para lo que cargue sin nombre. Si ya había alguien con ese nombre, no lo duplica: solo lo reconoce. |
-| `sumar-participante Fer` | Suma a otra persona. Si ya hay alguien con ese nombre, lo rechaza. |
-| `soy Levy` | Para quien ya estaba en la salida con otro nombre (por ejemplo, cargado desde la app): desde ahí, lo que mande sin nombre va a Levy. |
-| `cargar-gasto birra 9.499` | Agrega un gasto **de quien lo manda**. El precio es **por unidad** y es opcional (sin precio queda en "Sin precio"). Se ignoran "pesos" o "$" al final. |
-| `cargar-gasto 2x pinta 9.499 para Levy, Fer` | Con cantidad (`2x`, `x2` o `2`) y para otros (separados por coma o "y"). |
-| `cargar-gasto papas 19.999 para todos` | Asignado a todos los participantes. |
-| `cargar-pago 20.000` | Un pago de quien lo manda. |
-| `cargar-pago 20.000 de Levy` | Un pago de otra persona. |
-| `estado` | Cuánto consumió y pagó cada uno, el saldo, lo pendiente (gastos sin precio, plata que falta) y el link de la salida. Si está finalizada, también las transferencias. Solo la palabra `estado`, sola. |
-| `divisor-ayuda` | Muestra la ayuda. |
+| Mensaje | Atajo | Qué hace |
+|---|---|---|
+| `crear-salida [nombre]` | `/cs` | Crea una salida nueva (sin nombre: "Salida DD/MM", con la fecha de Argentina) y la conecta al chat, reemplazando la anterior. Responde con el link. |
+| `vincular-salida <link>` | `/vs` | Conecta el chat con una salida que ya existe. El link es el de "Compartir" (`…?s=TOKEN`). Reemplaza la anterior. |
+| `desvincular-salida` | `/ds` | Desconecta el chat de su salida. La salida no se borra: sigue en la app con todos sus gastos. |
+| `sumar-participante` | `/sp` | Suma a quien lo manda, con su nombre de WhatsApp, y lo reconoce para lo que cargue sin nombre. Si ya había alguien con ese nombre, no lo duplica: solo lo reconoce. |
+| `sumar-participante Fer` | `/sp Fer` | Suma a otra persona. Si ya hay alguien con ese nombre, lo rechaza. |
+| `soy Levy` |  | Para quien ya estaba en la salida con otro nombre (por ejemplo, cargado desde la app): desde ahí, lo que mande sin nombre va a Levy. |
+| `cargar-gasto birra 9.499` | `/cg` | Agrega un gasto **de quien lo manda**. El precio es **por unidad** y es opcional (sin precio queda en "Sin precio"). Se ignoran "pesos" o "$" al final. |
+| `cargar-gasto 2x pinta 9.499 para Levy, Fer` | `/cg` | Con cantidad (`2x`, `x2` o `2`) y para otros (separados por coma o "y"). |
+| `cargar-gasto papas 19.999 para todos` | `/cg` | Asignado a todos los participantes. |
+| `cargar-pago 20.000` | `/cp` | Un pago de quien lo manda. |
+| `cargar-pago 20.000 de Levy` | `/cp` | Un pago de otra persona. |
+| `estado` | `/status` | Cuánto consumió y pagó cada uno, el saldo, lo pendiente (gastos sin precio, plata que falta) y el link de la salida. Si está finalizada, también las transferencias. Solo la palabra, sin nada más. |
+| `divisor-ayuda` | `/ayuda` | Muestra la ayuda. |
+
+Los atajos funcionan igual que el comando largo: `/cp 200 de Levy` es lo mismo que `cargar-pago 200 de Levy`. Se definen en `ATAJOS` (`src/comandos.js`).
 
 Los montos van en formato argentino, igual que en la app: el punto es separador de miles y la coma es decimal (`9.499`, `9.999,50`).
 
@@ -100,7 +102,7 @@ test/              # node --test
 3. **Exactamente 1 réplica**, sin autoscaling, y con la **hibernación apagada**. Dos procesos con la misma sesión se desconectan entre sí, y si el entorno duerme no llegan los mensajes.
 4. Conectar la base `divisor_gastos` del cluster `personal` y cargar `API_URL` y `WA_NUMERO`.
 5. En el primer deploy, en los logs aparece `CÓDIGO DE VINCULACIÓN: XXXX-XXXX`. En el celular del bot: WhatsApp → Dispositivos vinculados → Vincular un dispositivo → **Vincular con número de teléfono**, e ingresar el código.
-6. Agregar el número del bot al grupo y mandar `@Divisor crear-salida <nombre>` o `@Divisor vincular-salida <link>`.
+6. Agregar el número del bot al grupo y mandar `@Divisor /cs <nombre>` o `@Divisor /vs <link>`.
 
 Si se desvincula el dispositivo desde el celular, el bot borra la sesión y se reinicia, y en los logs aparece un código nuevo. Los cambios de código se aplican redesplegando el entorno: la sesión queda en la base, así que no hace falta volver a vincular.
 

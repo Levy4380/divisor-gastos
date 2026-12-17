@@ -12,31 +12,34 @@
  *   cargar-pago <monto> [de <nombre>]
  *   estado
  *   divisor-ayuda
+ * Cada uno tiene una versión corta: ver ATAJOS.
  */
 import { randomUUID } from 'node:crypto';
 
 export const AYUDA = [
   '*Divisor de gastos*',
   '',
-  'En los grupos, arrobame: `@Divisor estado`. En privado no hace falta.',
+  'En los grupos, arrobame: `@Divisor /status`. En privado no hace falta.',
+  'Cada comando tiene una versión corta, entre paréntesis.',
   '',
   '*Salida*',
-  '• `crear-salida Patagonia`: crea una salida nueva y la conecta a este chat.',
-  '• `vincular-salida <link>`: conecta este chat con una salida que ya existe.',
-  '• `desvincular-salida`: desconecta este chat (la salida no se borra).',
-  '• `estado`: cuánto va cada uno y el link de la salida.',
+  '• `crear-salida Patagonia` (`/cs`): crea una salida nueva y la conecta a este chat.',
+  '• `vincular-salida <link>` (`/vs`): conecta este chat con una salida que ya existe.',
+  '• `desvincular-salida` (`/ds`): desconecta este chat (la salida no se borra).',
+  '• `estado` (`/status`): cuánto va cada uno y el link de la salida.',
   '',
   '*Gente*',
-  '• `sumar-participante`: te suma con tu nombre de WhatsApp.',
-  '• `sumar-participante Fer`: suma a otra persona.',
+  '• `sumar-participante` (`/sp`): te suma con tu nombre de WhatsApp.',
+  '• `sumar-participante Fer` (`/sp Fer`): suma a otra persona.',
   '• `soy Levy`: si ya estabas cargado con otro nombre, te reconozco como Levy.',
   '',
   '*Gastos y pagos*',
-  '• `cargar-gasto birra 9.499`: un gasto tuyo. El precio es por unidad y es opcional.',
-  '• `cargar-gasto 2x pinta 9.499 para Levy, Fer`: con cantidad y para otros.',
-  '• `cargar-gasto papas 19.999 para todos`',
-  '• `cargar-pago 20.000`: un pago tuyo. `cargar-pago 20.000 de Levy`: de otro.',
+  '• `cargar-gasto birra 9.499` (`/cg`): un gasto tuyo. El precio es por unidad y es opcional.',
+  '• `/cg 2x pinta 9.499 para Levy, Fer`: con cantidad y para otros.',
+  '• `/cg papas 19.999 para todos`',
+  '• `cargar-pago 20.000` (`/cp`): un pago tuyo. `/cp 20.000 de Levy`: de otro.',
   '',
+  '`divisor-ayuda` (`/ayuda`): este mensaje.',
   'Si sale bien, reacciono con ✅. Si algo falla, con ❌ y te explico por qué.',
 ].join('\n');
 
@@ -105,6 +108,18 @@ const listaDeNombres = (salida) => salida.participantes.map((p) => p.nombre).joi
 
 const error = (mensaje) => ({ tipo: 'error', mensaje });
 
+/** Versiones cortas de los comandos. */
+export const ATAJOS = {
+  '/cs': 'crear-salida',
+  '/vs': 'vincular-salida',
+  '/ds': 'desvincular-salida',
+  '/status': 'estado',
+  '/sp': 'sumar-participante',
+  '/cg': 'cargar-gasto',
+  '/cp': 'cargar-pago',
+  '/ayuda': 'divisor-ayuda',
+};
+
 /**
  * Convierte un texto en un comando, o null si el mensaje no es para el bot.
  * `para: null` en un gasto y `de: null` en un pago quieren decir "de quien lo manda".
@@ -112,7 +127,7 @@ const error = (mensaje) => ({ tipo: 'error', mensaje });
 export function interpretar(texto) {
   const t = (texto ?? '').trim();
   const [primera = '', ...resto] = t.split(/\s+/);
-  const comando = normalizar(primera);
+  const comando = ATAJOS[normalizar(primera)] ?? normalizar(primera);
   const argumentos = resto.join(' ').trim();
 
   switch (comando) {
