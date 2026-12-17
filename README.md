@@ -14,6 +14,7 @@ Usa [Baileys](https://github.com/WhiskeySockets/Baileys): se conecta como un **d
 @Divisor /cp 50.000
 @Divisor /p                         (lista y arroba a todos)
 @Divisor /status
+@Divisor /fin                       (cierra y dice quién le pasa a quién)
 ```
 
 Los precios faltantes, los descuentos y los tickets se completan desde la app, con el link que devuelven `crear-salida` y `estado`.
@@ -29,6 +30,8 @@ Los precios faltantes, los descuentos y los tickets se completan desde la app, c
 | `desvincular-salida` | `/ds` | Desconecta el chat de su salida. La salida no se borra: sigue en la app con todos sus gastos. |
 | `sumar-participante` | `/sp` | Suma a quien lo manda, con su nombre de WhatsApp, y lo reconoce para lo que cargue sin nombre. Si ya había alguien con ese nombre, no lo duplica: solo lo reconoce. |
 | `sumar-participante Fer` | `/sp Fer` | Suma a otra persona. Si ya hay alguien con ese nombre, lo rechaza. |
+| `finalizar-salida` | `/fin` | Finaliza la salida y responde con el resumen y las transferencias ("Fer le pasa $X a Leal"). Si falta algo (gastos sin precio o sin asignar, nadie en la salida), no la finaliza y dice qué completar. |
+| `reabrir-salida` | `/reabrir` | Vuelve a abrir una salida finalizada para seguir cargando. |
 | `participantes` | `/p` | Lista los participantes de la salida y **arroba** a los que tienen WhatsApp vinculado (por `/sp`, `soy` o porque su nombre de WhatsApp coincide). Los demás aparecen como "sin WhatsApp vinculado". Solo la palabra, sin nada más. |
 | `soy Levy` |  | Para quien ya estaba en la salida con otro nombre (por ejemplo, cargado desde la app): desde ahí, lo que mande sin nombre va a Levy. |
 | `cargar-gasto birra 9.499` | `/cg` | Agrega un gasto **de quien lo manda**. El precio es **por unidad** y es opcional (sin precio queda en "Sin precio"). Se ignoran "pesos" o "$" al final. |
@@ -43,7 +46,7 @@ Los atajos funcionan igual que el comando largo: `/cp 200 de Levy` es lo mismo q
 
 Los montos van en formato argentino, igual que en la app: el punto es separador de miles y la coma es decimal (`9.499`, `9.999,50`).
 
-Si sale bien, el bot reacciona con ✅. Si falla, reacciona con ❌ y responde citando el mensaje con el motivo. `estado` y `divisor-ayuda` responden directamente. Una salida finalizada no se puede modificar desde el bot: hay que reabrirla en la app.
+Si sale bien, el bot reacciona con ✅. Si falla, reacciona con ❌ y responde citando el mensaje con el motivo. `estado` y `divisor-ayuda` responden directamente. Una salida finalizada no se puede modificar: hay que reabrirla con `/reabrir` (o desde la app).
 
 ### Quién es quien
 

@@ -42,7 +42,8 @@ export async function modificarSalida(token, cambio, intentos = 4) {
     const { status, datos } = await pedir('PUT', `/salidas/${encodeURIComponent(token)}`, { version, salida: r.salida });
     if (status === 200) return r;
     if (status === 409) continue;
-    const detalle = Array.isArray(datos?.errores) ? `: ${datos.errores.join('; ')}` : '';
+    const lista = datos?.detalles ?? datos?.errores;
+    const detalle = Array.isArray(lista) ? `: ${lista.join('; ')}` : '';
     throw new ErrorApi(status, `La API rechazó el cambio (${status})${detalle}`);
   }
   throw new ErrorApi(409, 'Hubo muchos cambios al mismo tiempo. Probá de nuevo.');

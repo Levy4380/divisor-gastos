@@ -11,6 +11,8 @@
  *   cargar-gasto [2x] <descripción> [precio] [para Nombre, Nombre | para todos]
  *   cargar-pago <monto> [de <nombre>]
  *   estado
+ *   finalizar-salida                   la cierra y muestra quién le pasa cuánto a quién
+ *   reabrir-salida
  *   participantes                      lista y arroba a los que tienen WhatsApp vinculado
  *   divisor-ayuda
  * Cada uno tiene una versión corta: ver ATAJOS.
@@ -27,6 +29,8 @@ export const AYUDA = [
   '• `/vs <link>`: conecta este chat con una salida que ya existe.',
   '• `/ds`: desconecta este chat (la salida no se borra).',
   '• `/status`: cuánto va cada uno y el link de la salida.',
+  '• `/fin`: finaliza la salida y muestra quién le pasa cuánto a quién.',
+  '• `/reabrir`: la vuelve a abrir para seguir cargando.',
   '',
   '*Gente*',
   '• `/p`: la lista de participantes, arrobando a cada uno.',
@@ -120,6 +124,8 @@ export const ATAJOS = {
   '/cp': 'cargar-pago',
   '/ayuda': 'divisor-ayuda',
   '/p': 'participantes',
+  '/fin': 'finalizar-salida',
+  '/reabrir': 'reabrir-salida',
 };
 
 /**
@@ -140,6 +146,10 @@ export function interpretar(texto) {
       return argumentos ? null : { tipo: 'estado' };
     case 'participantes':
       return argumentos ? null : { tipo: 'participantes' };
+    case 'finalizar-salida':
+      return { tipo: 'finalizar' };
+    case 'reabrir-salida':
+      return { tipo: 'reabrir' };
     case 'desvincular-salida':
       return { tipo: 'desvincular' };
     case 'vincular-salida':
@@ -251,7 +261,7 @@ export function identificarRemitente(salida, idsVinculados, nombreWhatsapp) {
 const noTeConozco = (salida) =>
   `No sé quién sos en esta salida. Sumate con \`/sp\` o, si ya estás con otro nombre, mandá \`soy <nombre>\`. En la salida están: ${listaDeNombres(salida)}.`;
 
-const finalizada = { error: 'La salida está finalizada. Reabrila desde la app para cambiarla.' };
+const finalizada = { error: 'La salida está finalizada. Mandá `/reabrir` para cambiarla.' };
 
 /**
  * Suma un participante. Sin nombre, usa el de WhatsApp de quien lo manda y lo vincula con esa persona
@@ -396,4 +406,26 @@ export function formatearParticipantes(salida, vinculos, dominio) {
     texto.push('', 'Los que no están vinculados pueden mandar `/sp` (si no están) o `soy <nombre>`.');
   }
   return { texto: texto.join('\n'), menciones };
+}
+
+/**
+ * Pasa la salida a finalizada. Las validaciones (sin precio, sin asignar) las hace el servidor:
+ * antes de llamar a esto, el worker revisa `resultado.validacion.errores`.
+ */
+export function finalizar(salida) {
+  if (salida.estado === 'finalizada') return { error: 'La salida ya está finalizada. Mandá `/status` para ver las transferencias.' };
+  return { salida: { ...salida, estado: 'finalizada' } };
+}
+
+export function reabrir(salida) {
+  if (salida.estado === 'abierta') return { error: 'La salida ya está abierta.' };
+  return { salida: { ...salida, estado: 'abierta' } };
+}
+
+/** Por qué no se puede finalizar todavía, para responder en el chat. */
+export function noSePuedeFinalizar(errores, link) {
+  const r = ['No se puede finalizar todavía:', ...errores.slice(0, 8).map((e) => `• ${e}`)];
+  if (errores.length > 8) r.push(`• y ${errores.length - 8} más`);
+  r.push('', `Completalo desde la app y volvé a mandar \`/fin\`: ${link}`);
+  return r.join('\n');
 }

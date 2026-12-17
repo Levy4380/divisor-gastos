@@ -8,7 +8,10 @@ import {
   extraerToken,
   formatear,
   formatearEstado,
+  finalizar,
   formatearParticipantes,
+  noSePuedeFinalizar,
+  reabrir,
   identificarRemitente,
   interpretar,
   mencionaAlBot,
@@ -275,4 +278,16 @@ test('los mensajes del bot usan los atajos, nunca el comando largo', async () =>
   }
   const r = agregarGasto(salida(), interpretar('/cg birra 1'), null);
   assert.match(r.error, /`\/sp`/);
+});
+
+test('finalizar y reabrir', () => {
+  assert.deepEqual(interpretar('/fin'), { tipo: 'finalizar' });
+  assert.deepEqual(interpretar('/reabrir'), { tipo: 'reabrir' });
+  assert.equal(finalizar(salida()).salida.estado, 'finalizada');
+  assert.match(finalizar({ ...salida(), estado: 'finalizada' }).error, /ya está finalizada/);
+  assert.equal(reabrir({ ...salida(), estado: 'finalizada' }).salida.estado, 'abierta');
+  assert.match(reabrir(salida()).error, /ya está abierta/);
+  const t = noSePuedeFinalizar(['"papas" no tiene precio.'], 'https://app/?s=x');
+  assert.match(t, /• "papas" no tiene precio\./);
+  assert.match(t, /`\/fin`: https:\/\/app\/\?s=x$/);
 });

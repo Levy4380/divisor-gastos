@@ -22,7 +22,10 @@ import {
   agregarPago,
   buscarParaSoy,
   formatearEstado,
+  finalizar,
   formatearParticipantes,
+  noSePuedeFinalizar,
+  reabrir,
   identificarRemitente,
   interpretar,
   mencionaAlBot,
@@ -235,6 +238,23 @@ async function procesar(msg) {
       case 'estado': {
         const [{ salida }, resultado] = await Promise.all([obtenerSalida(token), obtenerResultado(token)]);
         return await responder(msg, formatearEstado(salida, resultado, linkDeSalida(token)));
+      }
+
+      case 'finalizar': {
+        const previo = await obtenerResultado(token);
+        if (previo.validacion.errores.length) return await fallar(noSePuedeFinalizar(previo.validacion.errores, linkDeSalida(token)));
+        const r = await modificarSalida(token, finalizar);
+        if (r.error) return await fallar(r.error);
+        await ok();
+        const resultado = await obtenerResultado(token);
+        return await responder(msg, formatearEstado(r.salida, resultado, linkDeSalida(token)));
+      }
+
+      case 'reabrir': {
+        const r = await modificarSalida(token, reabrir);
+        if (r.error) return await fallar(r.error);
+        await ok();
+        return await responder(msg, `*${r.salida.nombre}* está abierta de nuevo. Cuando terminen, \`/fin\`.`);
       }
 
       case 'participantes': {
