@@ -21,27 +21,26 @@ export const AYUDA = [
   '*Divisor de gastos*',
   '',
   'En los grupos, arrobame: `@Divisor /status`. En privado no hace falta.',
-  'Cada comando tiene una versión corta, entre paréntesis.',
   '',
   '*Salida*',
-  '• `crear-salida Patagonia` (`/cs`): crea una salida nueva y la conecta a este chat.',
-  '• `vincular-salida <link>` (`/vs`): conecta este chat con una salida que ya existe.',
-  '• `desvincular-salida` (`/ds`): desconecta este chat (la salida no se borra).',
-  '• `estado` (`/status`): cuánto va cada uno y el link de la salida.',
+  '• `/cs Patagonia`: crea una salida nueva y la conecta a este chat.',
+  '• `/vs <link>`: conecta este chat con una salida que ya existe.',
+  '• `/ds`: desconecta este chat (la salida no se borra).',
+  '• `/status`: cuánto va cada uno y el link de la salida.',
   '',
   '*Gente*',
-  '• `participantes` (`/p`): la lista, arrobando a cada uno.',
-  '• `sumar-participante` (`/sp`): te suma con tu nombre de WhatsApp.',
-  '• `sumar-participante Fer` (`/sp Fer`): suma a otra persona.',
+  '• `/p`: la lista de participantes, arrobando a cada uno.',
+  '• `/sp`: te suma con tu nombre de WhatsApp.',
+  '• `/sp Fer`: suma a otra persona.',
   '• `soy Levy`: si ya estabas cargado con otro nombre, te reconozco como Levy.',
   '',
   '*Gastos y pagos*',
-  '• `cargar-gasto birra 9.499` (`/cg`): un gasto tuyo. El precio es por unidad y es opcional.',
+  '• `/cg birra 9.499`: un gasto tuyo. El precio es por unidad y es opcional.',
   '• `/cg 2x pinta 9.499 para Levy, Fer`: con cantidad y para otros.',
   '• `/cg papas 19.999 para todos`',
-  '• `cargar-pago 20.000` (`/cp`): un pago tuyo. `/cp 20.000 de Levy`: de otro.',
+  '• `/cp 20.000`: un pago tuyo. `/cp 20.000 de Levy`: de otro.',
   '',
-  '`divisor-ayuda` (`/ayuda`): este mensaje.',
+  '`/ayuda`: este mensaje.',
   'Si sale bien, reacciono con ✅. Si algo falla, con ❌ y te explico por qué.',
 ].join('\n');
 
@@ -166,7 +165,7 @@ export function interpretar(texto) {
 function interpretarPago(argumentos) {
   const m = argumentos.match(/^(\S+)(?:\s+de\s+(.+))?$/i);
   const monto = m ? parsearMonto(m[1]) : null;
-  if (!monto) return error('Falta el monto. Ejemplo: `cargar-pago 20.000` o `cargar-pago 20.000 de Levy`');
+  if (!monto) return error('Falta el monto. Ejemplo: `/cp 20.000` o `/cp 20.000 de Levy`');
   return { tipo: 'pago', monto, de: m[2]?.trim() || null };
 }
 
@@ -207,7 +206,7 @@ function interpretarGasto(argumentos) {
 
   const descripcion = tokens.join(' ');
   if (!descripcion || /^[\d.,$]+$/.test(descripcion))
-    return error('Falta qué es el gasto. Ejemplo: `cargar-gasto birra 9.499`');
+    return error('Falta qué es el gasto. Ejemplo: `/cg birra 9.499`');
   if (descripcion.length > 120) return error('La descripción es muy larga (máximo 120 caracteres).');
   if (cantidad < 1 || cantidad > 10_000) return error('La cantidad tiene que estar entre 1 y 10.000.');
 
@@ -250,7 +249,7 @@ export function identificarRemitente(salida, idsVinculados, nombreWhatsapp) {
 }
 
 const noTeConozco = (salida) =>
-  `No sé quién sos en esta salida. Sumate con \`sumar-participante\` o, si ya estás con otro nombre, mandá \`soy <nombre>\`. En la salida están: ${listaDeNombres(salida)}.`;
+  `No sé quién sos en esta salida. Sumate con \`/sp\` o, si ya estás con otro nombre, mandá \`soy <nombre>\`. En la salida están: ${listaDeNombres(salida)}.`;
 
 const finalizada = { error: 'La salida está finalizada. Reabrila desde la app para cambiarla.' };
 
@@ -263,7 +262,7 @@ export function sumarParticipante(salida, cmd, nombreWhatsapp) {
   if (salida.estado === 'finalizada') return finalizada;
   const esElRemitente = !cmd.nombre;
   const nombre = (cmd.nombre ?? nombreWhatsapp ?? '').trim().slice(0, 60);
-  if (!nombre) return { error: 'No pude ver tu nombre de WhatsApp. Mandá `sumar-participante <nombre>`.' };
+  if (!nombre) return { error: 'No pude ver tu nombre de WhatsApp. Mandá `/sp <nombre>`.' };
 
   const existente = mismoNombre(salida, nombre);
   if (existente) {
@@ -347,7 +346,7 @@ export function formatearEstado(salida, resultado, link) {
   r.push(`*${salida.nombre}*${salida.estado === 'finalizada' ? ' (finalizada)' : ''}`);
 
   if (!resultado.lineas.length) {
-    r.push('', 'Todavía no hay participantes. Sumate con `sumar-participante`.');
+    r.push('', 'Todavía no hay participantes. Sumate con `/sp`.');
   } else {
     r.push(`Consumido: ${formatear(resultado.totalConsumido)} · Pagado: ${formatear(resultado.totalPagado)}`, '');
     for (const l of resultado.lineas) {

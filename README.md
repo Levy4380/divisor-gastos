@@ -39,7 +39,7 @@ Los precios faltantes, los descuentos y los tickets se completan desde la app, c
 | `estado` | `/status` | Cuánto consumió y pagó cada uno, el saldo, lo pendiente (gastos sin precio, plata que falta) y el link de la salida. Si está finalizada, también las transferencias. Solo la palabra, sin nada más. |
 | `divisor-ayuda` | `/ayuda` | Muestra la ayuda. |
 
-Los atajos funcionan igual que el comando largo: `/cp 200 de Levy` es lo mismo que `cargar-pago 200 de Levy`. Se definen en `ATAJOS` (`src/comandos.js`).
+Los atajos funcionan igual que el comando largo: `/cp 200 de Levy` es lo mismo que `cargar-pago 200 de Levy`. Se definen en `ATAJOS` (`src/comandos.js`). **Todo lo que manda el bot (ayuda, errores, confirmaciones) muestra siempre el atajo**, nunca el comando largo; hay un test que lo controla.
 
 Los montos van en formato argentino, igual que en la app: el punto es separador de miles y la coma es decimal (`9.499`, `9.999,50`).
 

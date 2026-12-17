@@ -173,7 +173,7 @@ function usuariosDe(msg) {
 }
 
 const SIN_SALIDA =
-  'Este chat no tiene una salida. Creá una con `crear-salida <nombre>` o conectá una existente con `vincular-salida <link>`.';
+  'Este chat no tiene una salida. Creá una con `/cs <nombre>` o conectá una existente con `/vs <link>`.';
 
 async function procesar(msg) {
   if (msg.key.fromMe) return;
@@ -209,12 +209,12 @@ async function procesar(msg) {
         await ok();
         return await responder(
           msg,
-          `Creé *${salida.nombre}* y la conecté a este chat.\nSumense con \`sumar-participante\`.\n\n${linkDeSalida(token)}`,
+          `Creé *${salida.nombre}* y la conecté a este chat.\nSumense con \`/sp\`.\n\n${linkDeSalida(token)}`,
         );
       }
 
       case 'vincular': {
-        if (!cmd.token) return await fallar('Pasame el link de la salida (el de "Compartir"). Ejemplo: `vincular-salida https://…?s=…`');
+        if (!cmd.token) return await fallar('Pasame el link de la salida (el de "Compartir"). Ejemplo: `/vs https://…?s=…`');
         const { salida } = await obtenerSalida(cmd.token);
         await vincularChat(chat, cmd.token);
         await ok();

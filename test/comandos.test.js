@@ -173,7 +173,7 @@ test('buscarParaSoy', () => {
 test('gasto sin "para" va a quien lo manda, y si no se sabe quién es se rechaza', () => {
   const cmd = interpretar('cargar-gasto birra 200 pesos');
   assert.deepEqual(agregarGasto(salida(), cmd, { id: 'l', nombre: 'Levy' }).gasto.asignados, ['l']);
-  assert.match(agregarGasto(salida(), cmd, null).error, /sumar-participante/);
+  assert.match(agregarGasto(salida(), cmd, null).error, /`\/sp`/);
   assert.deepEqual(agregarGasto(salida(), interpretar('cargar-gasto papas para todos')).gasto.asignados, ['l', 'f']);
 });
 
@@ -255,4 +255,24 @@ test('formatearParticipantes arroba a los vinculados, con el tipo de id del chat
   const otra = formatearParticipantes(s, vinculos, 's.whatsapp.net');
   assert.deepEqual(otra.menciones, ['5491111@s.whatsapp.net', '5492222@s.whatsapp.net']);
   assert.match(formatearParticipantes({ ...s, participantes: [] }, [], 'lid').texto, /no tiene participantes/);
+});
+
+test('los mensajes del bot usan los atajos, nunca el comando largo', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const { AYUDA, ATAJOS } = await import('../src/comandos.js');
+  const largos = Object.values(ATAJOS);
+  for (const largo of largos) assert.ok(!AYUDA.includes('`' + largo), `la ayuda menciona ${largo}`);
+  // Textos entre comillas/backticks del código que se mandan por WhatsApp: ningún comando largo dentro de `...`.
+  for (const archivo of ['../src/comandos.js', '../src/worker.js']) {
+    const codigo = (await readFile(new URL(archivo, import.meta.url), 'utf8'))
+      .split('\n')
+      .filter((l) => !/^\s*(\*|\/\/|\/\*)/.test(l)) // sin comentarios
+      .join('\n');
+    for (const largo of largos) {
+      assert.ok(!codigo.includes('`' + largo), `${archivo} le muestra \`${largo}\` al usuario`);
+      assert.ok(!codigo.includes('\\`' + largo), `${archivo} le muestra \\\`${largo}\` al usuario`);
+    }
+  }
+  const r = agregarGasto(salida(), interpretar('/cg birra 1'), null);
+  assert.match(r.error, /`\/sp`/);
 });
