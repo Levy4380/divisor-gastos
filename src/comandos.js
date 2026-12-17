@@ -36,6 +36,7 @@ export const AYUDA = [
   '• `/p`: la lista de participantes, arrobando a cada uno.',
   '• `/sp`: te suma con tu nombre de WhatsApp.',
   '• `/sp Fer`: suma a otra persona.',
+  '• `/sp @Fer Fer`: suma a otra persona arrobándola, así después la puedo arrobar.',
   '• `soy Levy`: si ya estabas cargado con otro nombre, te reconozco como Levy.',
   '',
   '*Gastos y pagos*',
@@ -286,6 +287,45 @@ export function sumarParticipante(salida, cmd, nombreWhatsapp) {
     yaExistia: false,
     esElRemitente,
   };
+}
+
+/**
+ * `/sp @contacto [nombre]`: suma a otra persona arrobándola, y la deja vinculada a ese contacto.
+ * - Si ya hay un participante con ese nombre, solo se vincula (no se duplica).
+ * - Si quedó un participante con el número como nombre ("@5491122…", de antes), se le cambia el nombre.
+ * - Si no, se agrega.
+ * @param usuario parte de usuario del JID arrobado ("5491122…"), para encontrar el participante con el número como nombre.
+ * @returns {{ salida?, participante, accion: 'nuevo' | 'existente' | 'renombrado' } | { error }}
+ */
+export function sumarContacto(salida, nombre, usuario) {
+  if (salida.estado === 'finalizada') return finalizada;
+  const limpio = (nombre ?? '').trim().slice(0, 60);
+  if (!limpio || limpio.startsWith('@')) return { error: 'No sé cómo se llama. Mandá `/sp @persona Nombre`.' };
+
+  const existente = mismoNombre(salida, limpio);
+  if (existente) return { participante: existente, accion: 'existente' };
+
+  const conNumero = salida.participantes.find((p) => p.nombre.trim() === `@${usuario}`);
+  if (conNumero) {
+    const participante = { ...conNumero, nombre: limpio };
+    return {
+      salida: { ...salida, participantes: salida.participantes.map((p) => (p.id === conNumero.id ? participante : p)) },
+      participante,
+      accion: 'renombrado',
+    };
+  }
+
+  const participante = { id: randomUUID(), nombre: limpio };
+  return { salida: { ...salida, participantes: [...salida.participantes, participante] }, participante, accion: 'nuevo' };
+}
+
+/** Saca del texto las menciones ("@5491122…") a estos usuarios. */
+export function quitarMencionesDe(texto, usuarios) {
+  const set = new Set(usuarios);
+  return (texto ?? '')
+    .replace(/@(\d+)/g, (todo, num) => (set.has(num) ? '' : todo))
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 /** `soy <nombre>`: busca el participante para vincularlo con quien lo manda. */

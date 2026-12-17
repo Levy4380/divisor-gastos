@@ -30,6 +30,7 @@ Los precios faltantes, los descuentos y los tickets se completan desde la app, c
 | `desvincular-salida` | `/ds` | Desconecta el chat de su salida. La salida no se borra: sigue en la app con todos sus gastos. |
 | `sumar-participante` | `/sp` | Suma a quien lo manda, con su nombre de WhatsApp, y lo reconoce para lo que cargue sin nombre. Si ya había alguien con ese nombre, no lo duplica: solo lo reconoce. |
 | `sumar-participante Fer` | `/sp Fer` | Suma a otra persona. Si ya hay alguien con ese nombre, lo rechaza. |
+| `sumar-participante @Fer Fer` | `/sp @Fer Fer` | Suma a otra persona **arrobándola** y la deja vinculada a ese contacto (después aparece arrobada en `/p` y lo que mande sin nombre va a su cuenta). Si ya hay alguien con ese nombre, solo lo vincula. Si quedó un participante con el número como nombre, le pone el nombre. Sin nombre (`/sp @Fer`), usa su nombre de WhatsApp si el bot ya la vio escribir desde el último reinicio; si no, lo pide. |
 | `finalizar-salida` | `/fin` | Finaliza la salida y responde con el resumen y las transferencias ("Fer le pasa $X a Leal"). Si falta algo (gastos sin precio o sin asignar, nadie en la salida), no la finaliza y dice qué completar. |
 | `reabrir-salida` | `/reabrir` | Vuelve a abrir una salida finalizada para seguir cargando. |
 | `participantes` | `/p` | Lista los participantes de la salida y **arroba** a los que tienen WhatsApp vinculado (por `/sp`, `soy` o porque su nombre de WhatsApp coincide). Los demás aparecen como "sin WhatsApp vinculado". Solo la palabra, sin nada más. |

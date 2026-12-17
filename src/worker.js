@@ -25,12 +25,14 @@ import {
   finalizar,
   formatearParticipantes,
   noSePuedeFinalizar,
+  quitarMencionesDe,
   reabrir,
   identificarRemitente,
   interpretar,
   mencionaAlBot,
   quitarMenciones,
   salidaNueva,
+  sumarContacto,
   sumarParticipante,
   usuarioDeJid,
 } from './comandos.js';
@@ -138,8 +140,23 @@ function conectar() {
       if (!msg.message && msg.messageStubType) logger.warn('Llegó un mensaje que no se pudo descifrar todavía');
     }
     if (type !== 'notify') return;
-    for (const msg of messages) encolar(() => procesar(msg));
+    for (const msg of messages) {
+      recordarContacto(msg);
+      encolar(() => procesar(msg));
+    }
   });
+}
+
+/**
+ * Nombre de WhatsApp de la gente que escribe en los chats, para `/sp @persona` sin nombre.
+ * Solo en memoria (se pierde al reiniciar) y solo el nombre visible, nunca el texto.
+ */
+const contactos = new Map(); // JID → { nombre, jids }
+function recordarContacto(msg) {
+  if (msg.key.fromMe || !msg.pushName) return;
+  const jids = usuariosDe(msg);
+  for (const jid of jids) contactos.set(jid, { nombre: msg.pushName.trim(), jids });
+  if (contactos.size > 5000) contactos.delete(contactos.keys().next().value);
 }
 
 // Los mensajes se procesan de a uno, así dos gastos seguidos no compiten entre sí.
@@ -266,6 +283,28 @@ async function procesar(msg) {
       }
 
       case 'sumar': {
+        // `/sp @persona [nombre]`: suma a otra persona y la vincula a ese contacto.
+        const arrobados = [...new Set(mencionadosEn(msg).map(jidNormalizedUser))].filter(
+          (jid) => !ids.has(usuarioDeJid(jid)),
+        );
+        if (arrobados.length > 1) return await fallar('Sumá de a una persona: `/sp @persona Nombre`.');
+        if (arrobados.length === 1) {
+          const jid = arrobados[0];
+          const usuario = usuarioDeJid(jid);
+          const conocido = contactos.get(jid);
+          const nombre = quitarMencionesDe(cmd.nombre, [usuario]) || conocido?.nombre || null;
+          const r = await modificarSalida(token, (salida) => sumarContacto(salida, nombre, usuario));
+          if (r.error) return await fallar(r.error);
+          await vincularParticipante(token, conocido?.jids ?? [jid], r.participante.id);
+          await ok();
+          const que = { nuevo: 'sumé a', existente: 'ya estaba', renombrado: 'le puse nombre a' }[r.accion];
+          return await sock.sendMessage(
+            chat,
+            { text: `Listo, ${que} @${usuario} como *${r.participante.nombre}*.`, mentions: [jid] },
+            { quoted: msg },
+          );
+        }
+
         const r = await modificarSalida(token, (salida) => sumarParticipante(salida, cmd, nombreWhatsapp));
         if (r.error) return await fallar(r.error);
         if (r.esElRemitente) await vincularParticipante(token, usuarios, r.participante.id);

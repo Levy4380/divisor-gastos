@@ -18,6 +18,8 @@ import {
   parsearMonto,
   quitarMenciones,
   salidaNueva,
+  quitarMencionesDe,
+  sumarContacto,
   sumarParticipante,
   usuarioDeJid,
 } from '../src/comandos.js';
@@ -290,4 +292,30 @@ test('finalizar y reabrir', () => {
   const t = noSePuedeFinalizar(['"papas" no tiene precio.'], 'https://app/?s=x');
   assert.match(t, /• "papas" no tiene precio\./);
   assert.match(t, /`\/fin`: https:\/\/app\/\?s=x$/);
+});
+
+test('sumarContacto: nuevo, existente o renombra al que quedó con el número', () => {
+  const nuevo = sumarContacto(salida(), 'Paleari', '5491122');
+  assert.equal(nuevo.accion, 'nuevo');
+  assert.equal(nuevo.salida.participantes.at(-1).nombre, 'Paleari');
+
+  const ya = sumarContacto(salida(), 'levy', '5491122');
+  assert.equal(ya.accion, 'existente');
+  assert.equal(ya.participante.id, 'l');
+  assert.equal(ya.salida, undefined);
+
+  const conNumero = { ...salida(), participantes: [...salida().participantes, { id: 'n', nombre: '@5491122' }] };
+  const ren = sumarContacto(conNumero, 'Paleari', '5491122');
+  assert.equal(ren.accion, 'renombrado');
+  assert.equal(ren.participante.id, 'n');
+  assert.deepEqual(ren.salida.participantes.map((p) => p.nombre), ['Levy', 'Fér', 'Paleari']);
+
+  assert.match(sumarContacto(salida(), '', '1').error, /`\/sp @persona Nombre`/);
+  assert.match(sumarContacto(salida(), '@5491122', '1').error, /cómo se llama/);
+});
+
+test('quitarMencionesDe', () => {
+  assert.equal(quitarMencionesDe('@5491122 Paleari', ['5491122']), 'Paleari');
+  assert.equal(quitarMencionesDe('@5491122', ['5491122']), '');
+  assert.equal(quitarMencionesDe(null, ['1']), '');
 });
