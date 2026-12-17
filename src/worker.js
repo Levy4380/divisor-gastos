@@ -10,6 +10,8 @@
  *                 Hace falta para la primera vinculación: el código sale en los logs.
  *   PORT          puerto del health check (/up). Laravel Cloud lo define solo.
  *   LOG_LEVEL     opcional; con `debug` se loguea cada mensaje que llega (sin el texto).
+ *   BORRAR_DESPUES_SEG  opcional (60 por defecto): en los grupos, los mensajes del bot se borran
+ *                 solos después de ese tiempo. 0 = no se borran.
  */
 import { createServer } from 'node:http';
 import makeWASocket, { Browsers, DisconnectReason, jidNormalizedUser, normalizeMessageContent } from 'baileys';
@@ -180,7 +182,25 @@ function idsDelBot() {
 }
 
 const reaccionar = (msg, emoji) => sock.sendMessage(msg.key.remoteJid, { react: { text: emoji, key: msg.key } });
-const responder = (msg, texto) => sock.sendMessage(msg.key.remoteJid, { text: texto }, { quoted: msg });
+/**
+ * En los grupos, los mensajes de texto del bot se borran solos después de BORRAR_DESPUES_SEG
+ * (por defecto 60; 0 = no borrar). Las reacciones quedan. Los timers viven en memoria:
+ * si el proceso se reinicia antes, ese mensaje no se borra.
+ */
+const BORRAR_DESPUES_MS = Number(process.env.BORRAR_DESPUES_SEG ?? 60) * 1000;
+
+async function enviar(msg, contenido) {
+  const chat = msg.key.remoteJid;
+  const enviado = await sock.sendMessage(chat, contenido, { quoted: msg });
+  if (BORRAR_DESPUES_MS > 0 && chat.endsWith('@g.us') && enviado?.key) {
+    setTimeout(() => {
+      sock.sendMessage(chat, { delete: enviado.key }).catch((e) => logger.warn({ err: e }, 'No se pudo borrar un mensaje'));
+    }, BORRAR_DESPUES_MS).unref();
+  }
+  return enviado;
+}
+
+const responder = (msg, texto) => enviar(msg, { text: texto });
 
 /**
  * JIDs con los que WhatsApp identifica a quien manda el mensaje (número y/o LID), sin el dispositivo.
@@ -279,7 +299,7 @@ async function procesar(msg) {
         // Se arroba con el mismo tipo de id (número o LID) con el que escribe la gente en este chat.
         const dominio = (msg.key.participant ?? msg.key.remoteJid).split('@')[1];
         const { texto, menciones } = formatearParticipantes(salida, vinculos, dominio);
-        return await sock.sendMessage(chat, { text: texto, mentions: menciones }, { quoted: msg });
+        return await enviar(msg, { text: texto, mentions: menciones });
       }
 
       case 'sumar': {
@@ -298,11 +318,7 @@ async function procesar(msg) {
           await vincularParticipante(token, conocido?.jids ?? [jid], r.participante.id);
           await ok();
           const que = { nuevo: 'sumé a', existente: 'ya estaba', renombrado: 'le puse nombre a' }[r.accion];
-          return await sock.sendMessage(
-            chat,
-            { text: `Listo, ${que} @${usuario} como *${r.participante.nombre}*.`, mentions: [jid] },
-            { quoted: msg },
-          );
+          return await enviar(msg, { text: `Listo, ${que} @${usuario} como *${r.participante.nombre}*.`, mentions: [jid] });
         }
 
         const r = await modificarSalida(token, (salida) => sumarParticipante(salida, cmd, nombreWhatsapp));

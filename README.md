@@ -47,6 +47,8 @@ Los atajos funcionan igual que el comando largo: `/cp 200 de Levy` es lo mismo q
 
 Los montos van en formato argentino, igual que en la app: el punto es separador de miles y la coma es decimal (`9.499`, `9.999,50`).
 
+**Los mensajes del bot se borran solos.** En los grupos, todo lo que el bot escribe (errores, ayuda, `/status`, `/p`, confirmaciones) se borra para todos al minuto, así el chat no se llena. Queda el aviso de WhatsApp "Se eliminó este mensaje". Las reacciones ✅/❌ y los mensajes de la gente no se tocan. En un chat privado con el bot no se borra nada. El tiempo se cambia con `BORRAR_DESPUES_SEG`. Si el bot se reinicia antes de que pase el minuto, ese mensaje queda.
+
 Si sale bien, el bot reacciona con ✅. Si falla, reacciona con ❌ y responde citando el mensaje con el motivo. `estado` y `divisor-ayuda` responden directamente. Una salida finalizada no se puede modificar: hay que reabrirla con `/reabrir` (o desde la app).
 
 ### Quién es quien
@@ -99,6 +101,7 @@ test/              # node --test
 | `API_URL` | URL de la app del divisor, con o sin `/api` al final (ej. `https://divisor-gastos-production-vvmpiu.laravel.cloud`). También se usa para armar los links. |
 | `WA_NUMERO` | Número del bot con código de país, solo dígitos (ej. `5491122334455`). |
 | `PORT` | Lo define Laravel Cloud. |
+| `BORRAR_DESPUES_SEG` | Opcional, `60` por defecto. En los grupos, los mensajes de texto del bot se borran solos después de ese tiempo. `0` = no se borran. |
 | `LOG_LEVEL` | Opcional. Con `debug`, loguea cada mensaje que llega (sin el texto), para diagnosticar. |
 
 ## Deploy en Laravel Cloud
