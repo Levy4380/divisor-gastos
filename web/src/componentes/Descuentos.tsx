@@ -1,7 +1,8 @@
 import { useState } from 'react';
+import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { nuevoId } from '../almacen';
 import { montoDescuento, totalGasto, formatear, type Descuento } from '@divisor/logica';
-import { ElegirTicket, Hoja, InputDinero, Vacio, nombreDe } from './comunes';
+import { ElegirTicket, Hoja, InputDinero, Segmentado, Vacio, nombreDe } from './comunes';
 import type { PropsSeccion } from './Participantes';
 
 export function Descuentos({ salida, actualizar, bloqueada }: PropsSeccion) {
@@ -16,7 +17,7 @@ export function Descuentos({ salida, actualizar, bloqueada }: PropsSeccion) {
   };
 
   return (
-    <section>
+    <>
       {!bloqueada && (
         <button
           className="btn btn-bloque"
@@ -32,7 +33,8 @@ export function Descuentos({ salida, actualizar, bloqueada }: PropsSeccion) {
             })
           }
         >
-          + Agregar descuento
+          <Plus size={20} />
+          Agregar descuento
         </button>
       )}
       {salida.descuentos.length === 0 && (
@@ -42,7 +44,7 @@ export function Descuentos({ salida, actualizar, bloqueada }: PropsSeccion) {
         {salida.descuentos.map((d) => {
           const m = montoDescuento(d, salida);
           return (
-            <li key={d.id} className="item item-clic" onClick={() => !bloqueada && setEditando(d)}>
+            <li key={d.id} className={`item ${bloqueada ? '' : 'item-clic'}`} onClick={() => !bloqueada && setEditando(d)}>
               <div className="item-cuerpo">
                 <span className="item-titulo">{d.descripcion}</span>
                 <span className="item-sub">
@@ -51,6 +53,11 @@ export function Descuentos({ salida, actualizar, bloqueada }: PropsSeccion) {
               </div>
               <div className="item-fin">
                 {m === null ? <span className="etiqueta">faltan precios</span> : <span className="monto descuento">{formatear(m)}</span>}
+                {!bloqueada && (
+                  <button className="btn-icono" aria-label={`Editar ${d.descripcion}`} onClick={(e) => { e.stopPropagation(); setEditando(d); }}>
+                    <Pencil size={19} />
+                  </button>
+                )}
               </div>
             </li>
           );
@@ -69,7 +76,7 @@ export function Descuentos({ salida, actualizar, bloqueada }: PropsSeccion) {
           onCerrar={() => setEditando(null)}
         />
       )}
-    </section>
+    </>
   );
 }
 
@@ -100,8 +107,25 @@ function FormDescuento({
   const vista = montoDescuento(d, salida);
 
   return (
-    <Hoja titulo={esNuevo ? 'Nuevo descuento' : 'Editar descuento'} onCerrar={onCerrar}>
+    <Hoja
+      titulo={esNuevo ? 'Nuevo descuento' : 'Editar descuento'}
+      onCerrar={onCerrar}
+      acciones={
+        <>
+          {!esNuevo && (
+            <button type="button" className="btn btn-peligro" onClick={() => onBorrar(d.id)}>
+              <Trash2 size={19} />
+              Borrar
+            </button>
+          )}
+          <button className="btn principal" type="submit" form="form-descuento" disabled={!puedeGuardar}>
+            Guardar
+          </button>
+        </>
+      }
+    >
       <form
+        id="form-descuento"
         className="form"
         onSubmit={(e) => {
           e.preventDefault();
@@ -110,16 +134,16 @@ function FormDescuento({
       >
         <label>
           Nombre
-          <input autoFocus={esNuevo} value={d.descripcion} onChange={(e) => set({ descripcion: e.target.value })} placeholder="Descuento refill" />
+          <input value={d.descripcion} onChange={(e) => set({ descripcion: e.target.value })} placeholder="Descuento refill" />
         </label>
-        <div className="segmentado">
-          <button type="button" className={d.tipo === 'porcentaje' ? 'activo' : ''} onClick={() => set({ tipo: 'porcentaje', valor: 0 })}>
-            Porcentaje
-          </button>
-          <button type="button" className={d.tipo === 'monto' ? 'activo' : ''} onClick={() => set({ tipo: 'monto', valor: 0 })}>
-            Monto fijo
-          </button>
-        </div>
+        <Segmentado
+          valor={d.tipo}
+          onCambio={(tipo) => tipo !== d.tipo && set({ tipo, valor: 0 })}
+          opciones={[
+            { id: 'porcentaje', texto: 'Porcentaje' },
+            { id: 'monto', texto: 'Monto fijo' },
+          ]}
+        />
         {d.tipo === 'porcentaje' ? (
           <label>
             Porcentaje
@@ -198,16 +222,6 @@ function FormDescuento({
             Descuento total: <b>{formatear(vista)}</b>
           </p>
         )}
-        <div className="acciones">
-          {!esNuevo && (
-            <button type="button" className="btn btn-peligro" onClick={() => onBorrar(d.id)}>
-              Borrar
-            </button>
-          )}
-          <button className="btn" disabled={!puedeGuardar}>
-            Guardar
-          </button>
-        </div>
       </form>
     </Hoja>
   );

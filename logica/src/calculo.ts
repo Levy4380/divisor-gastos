@@ -123,30 +123,75 @@ function totalPagado(salida: Salida): Centavos {
   return pagosEfectivos(salida).reduce((a, p) => a + p.monto, 0);
 }
 
+/**
+ * Cuánto le toca a cada participante de cada gasto y de cada descuento.
+ * Los gastos sin precio y los descuentos que dependen de ellos no aparecen.
+ */
+export function repartos(salida: Salida): {
+  porGasto: Map<string, Map<string, Centavos>>;
+  porDescuento: Map<string, Map<string, Centavos>>;
+} {
+  const porGasto = new Map<string, Map<string, Centavos>>();
+  for (const g of salida.gastos) porGasto.set(g.id, partesDeGasto(g, salida));
+
+  // Descuentos: proporcional a lo que cada uno consumió de los gastos elegidos
+  const porDescuento = new Map<string, Map<string, Centavos>>();
+  for (const d of salida.descuentos) {
+    const monto = montoDescuento(d, salida);
+    if (monto === null || d.gastoIds.length === 0) continue;
+    const pesos = salida.participantes.map((p) =>
+      d.gastoIds.reduce((a, gid) => a + (porGasto.get(gid)?.get(p.id) ?? 0), 0),
+    );
+    if (pesos.every((x) => x <= 0)) continue;
+    const partes = repartir(monto, pesos);
+    const m = new Map<string, Centavos>();
+    salida.participantes.forEach((p, i) => {
+      if (partes[i] !== 0) m.set(p.id, partes[i]);
+    });
+    porDescuento.set(d.id, m);
+  }
+  return { porGasto, porDescuento };
+}
+
+export interface DetallePersona {
+  /** Gastos con precio en los que participa, con su parte. */
+  conPrecio: { gasto: Gasto; parte: Centavos; compartidoCon: string[] }[];
+  /** Gastos sin precio en los que participa. */
+  sinPrecio: { gasto: Gasto; compartidoCon: string[] }[];
+  /** Su parte de cada descuento (negativa). */
+  descuentos: { descuento: Descuento; parte: Centavos }[];
+  /** Lo que lleva consumido sin contar los gastos sin precio. */
+  total: Centavos;
+}
+
+export function detallePersona(salida: Salida, participanteId: string): DetallePersona {
+  const { porGasto, porDescuento } = repartos(salida);
+  const otros = (g: Gasto) => g.asignados.filter((id) => id !== participanteId);
+  const conPrecio: DetallePersona['conPrecio'] = [];
+  const sinPrecio: DetallePersona['sinPrecio'] = [];
+  for (const g of salida.gastos) {
+    if (!g.asignados.includes(participanteId)) continue;
+    const parte = porGasto.get(g.id)?.get(participanteId);
+    if (g.precioUnitario === null || parte === undefined) sinPrecio.push({ gasto: g, compartidoCon: otros(g) });
+    else conPrecio.push({ gasto: g, parte, compartidoCon: otros(g) });
+  }
+  const descuentos: DetallePersona['descuentos'] = [];
+  for (const d of salida.descuentos) {
+    const parte = porDescuento.get(d.id)?.get(participanteId);
+    if (parte) descuentos.push({ descuento: d, parte });
+  }
+  const total = conPrecio.reduce((a, x) => a + x.parte, 0) + descuentos.reduce((a, x) => a + x.parte, 0);
+  return { conPrecio, sinPrecio, descuentos, total };
+}
+
 export function calcular(salida: Salida): Resultado {
   const validacion = validar(salida);
   const consumo = new Map<string, Centavos>(salida.participantes.map((p) => [p.id, 0]));
   const sumar = (id: string, v: Centavos) => consumo.set(id, (consumo.get(id) ?? 0) + v);
 
-  // Gastos
-  const partesPorGasto = new Map<string, Map<string, Centavos>>();
-  for (const g of salida.gastos) {
-    const partes = partesDeGasto(g, salida);
-    partesPorGasto.set(g.id, partes);
-    partes.forEach((v, id) => sumar(id, v));
-  }
-
-  // Descuentos: proporcional a lo que cada uno consumió de los gastos elegidos
-  for (const d of salida.descuentos) {
-    const monto = montoDescuento(d, salida);
-    if (monto === null || d.gastoIds.length === 0) continue;
-    const pesos = salida.participantes.map((p) =>
-      d.gastoIds.reduce((a, gid) => a + (partesPorGasto.get(gid)?.get(p.id) ?? 0), 0),
-    );
-    if (pesos.every((x) => x <= 0)) continue;
-    const partes = repartir(monto, pesos);
-    salida.participantes.forEach((p, i) => sumar(p.id, partes[i]));
-  }
+  const { porGasto, porDescuento } = repartos(salida);
+  porGasto.forEach((partes) => partes.forEach((v, id) => sumar(id, v)));
+  porDescuento.forEach((partes) => partes.forEach((v, id) => sumar(id, v)));
 
   const pagado = new Map<string, Centavos>(salida.participantes.map((p) => [p.id, 0]));
   for (const p of pagosEfectivos(salida)) pagado.set(p.participanteId, (pagado.get(p.participanteId) ?? 0) + p.monto);

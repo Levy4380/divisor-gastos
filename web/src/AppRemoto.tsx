@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { ArrowLeft, Check, ChevronRight, Copy, Share2, X } from 'lucide-react';
 import { salidaEjemplo, type Salida } from '@divisor/logica';
 import { nuevoId, useSalidas } from './almacen';
 import { api } from './api';
@@ -77,7 +78,7 @@ function ListaRemota({ onAbrir, linksApi }: { onAbrir: (t: string) => void; link
 
   return (
     <div className="app">
-      <header className="cabecera">
+      <header className="cabecera cabecera-inicio">
         <h1>Divisor de gastos</h1>
       </header>
       <main>
@@ -90,7 +91,7 @@ function ListaRemota({ onAbrir, linksApi }: { onAbrir: (t: string) => void; link
               Hay {locales.salidas.length} salida{locales.salidas.length === 1 ? '' : 's'} guardada
               {locales.salidas.length === 1 ? '' : 's'} solo en este navegador. Subilas para tener un link y compartirlas.
             </p>
-            <button className="btn btn-bloque" style={{ marginTop: 10, marginBottom: 0 }} disabled={ocupado} onClick={subirLocales}>
+            <button className="btn btn-bloque" style={{ marginTop: 10 }} disabled={ocupado} onClick={subirLocales}>
               Subir y compartir
             </button>
           </div>
@@ -104,7 +105,9 @@ function ListaRemota({ onAbrir, linksApi }: { onAbrir: (t: string) => void; link
                 <span className="item-titulo">{l.nombre}</span>
                 <span className="item-sub">{fechaCorta(l.fecha)}</span>
               </div>
-              <span className="item-fin">›</span>
+              <span className="item-fin" style={{ color: 'var(--suave)' }}>
+                <ChevronRight size={20} aria-hidden="true" />
+              </span>
             </li>
           ))}
         </ul>
@@ -134,7 +137,7 @@ function SalidaCompartida({ token, onVolver, linksApi }: { token: string; onVolv
       <div className="app">
         <header className="cabecera">
           <button className="btn-icono" onClick={onVolver} aria-label="Volver">
-            ←
+            <ArrowLeft size={22} />
           </button>
           <h1>Divisor de gastos</h1>
         </header>
@@ -165,8 +168,8 @@ function SalidaCompartida({ token, onVolver, linksApi }: { token: string; onVolv
           },
         }}
         accionesCabecera={
-          <button className="btn-cabecera" onClick={() => setCompartir(true)}>
-            Compartir
+          <button className="btn-icono" onClick={() => setCompartir(true)} aria-label="Compartir" title="Compartir">
+            <Share2 size={21} />
           </button>
         }
         barraEstado={
@@ -175,8 +178,8 @@ function SalidaCompartida({ token, onVolver, linksApi }: { token: string; onVolv
             {aviso && (
               <div className="aviso aviso-flotante">
                 <span>{aviso}</span>
-                <button className="btn-link" onClick={cerrarAviso} aria-label="Cerrar aviso">
-                  ✕
+                <button className="btn-icono" style={{ width: 32, height: 32, color: 'inherit' }} onClick={cerrarAviso} aria-label="Cerrar aviso">
+                  <X size={18} />
                 </button>
               </div>
             )}
@@ -192,12 +195,12 @@ function HojaCompartir({ token, onCerrar }: { token: string; onCerrar: () => voi
   const url = urlCompartir(token);
   const [copiado, setCopiado] = useState(false);
   return (
-    <Hoja titulo="Compartir salida" onCerrar={onCerrar}>
-      <div className="form">
-        <p className="nota">Cualquiera con este link puede ver y editar la salida. Pasalo solo al grupo.</p>
-        <input readOnly value={url} onFocus={(e) => e.currentTarget.select()} aria-label="Link de la salida" />
+    <Hoja
+      titulo="Compartir salida"
+      onCerrar={onCerrar}
+      acciones={
         <button
-          className="btn"
+          className="btn principal"
           onClick={async () => {
             try {
               await navigator.clipboard.writeText(url);
@@ -207,9 +210,13 @@ function HojaCompartir({ token, onCerrar }: { token: string; onCerrar: () => voi
             }
           }}
         >
-          {copiado ? 'Copiado ✓' : 'Copiar link'}
+          {copiado ? <Check size={19} /> : <Copy size={19} />}
+          {copiado ? 'Copiado' : 'Copiar link'}
         </button>
-      </div>
+      }
+    >
+      <p className="nota">Cualquiera con este link puede ver y editar la salida. Pasalo solo al grupo.</p>
+      <input readOnly value={url} onFocus={(e) => e.currentTarget.select()} aria-label="Link de la salida" />
     </Hoja>
   );
 }

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ChevronRight } from 'lucide-react';
 import { calcular, formatear, salidaEjemplo, type Salida } from '@divisor/logica';
 import { nuevoId, useSalidas } from './almacen';
 import { VistaSalida, fechaCorta, salidaVacia } from './componentes/VistaSalida';
@@ -36,7 +37,7 @@ export default function AppLocal() {
 
   return (
     <div className="app">
-      <header className="cabecera">
+      <header className="cabecera cabecera-inicio">
         <h1>Divisor de gastos</h1>
       </header>
       <main>
@@ -88,8 +89,11 @@ export function ItemSalida({ salida, onAbrir }: { salida: Salida; onAbrir: () =>
         </span>
       </div>
       <div className="item-fin">
-        {r.validacion.errores.length === 0 && <span className="monto">{formatear(r.totalConsumido)}</span>}
-        <span className={`etiqueta ${salida.estado === 'finalizada' ? 'ok' : ''}`}>{salida.estado}</span>
+        <span className="item-apilado">
+          {r.validacion.errores.length === 0 && <span className="monto">{formatear(r.totalConsumido)}</span>}
+          <span className={`etiqueta ${salida.estado === 'finalizada' ? 'ok' : ''}`}>{salida.estado}</span>
+        </span>
+        <ChevronRight size={20} aria-hidden="true" style={{ color: 'var(--suave)' }} />
       </div>
     </li>
   );
