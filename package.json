@@ -1,0 +1,17 @@
+{
+  "name": "divisor-gastos-whatsapp",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/worker.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "baileys": "^7.2.3",
+    "mysql2": "^3.27.0",
+    "pino": "^10.4.0"
+  }
+}
