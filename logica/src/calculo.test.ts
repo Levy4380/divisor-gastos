@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calcular, montoDescuento, validar } from './calculo';
+import { calcular, detallePersona, montoDescuento, validar } from './calculo';
 import { formatear, parsear, repartir } from './dinero';
 import { salidaEjemplo } from './ejemplo';
 
@@ -82,5 +82,29 @@ describe('validaciones', () => {
     s.gastos.push({ id: 'x', descripcion: 'Fernet', cantidad: 1, precioUnitario: 500000, asignados: ['maza'], ticketId: null, pagadoPor: 'maza' });
     const r = porNombre(s);
     expect(r.Maza.pagado).toBe(500000);
+  });
+});
+
+describe('detalle por persona', () => {
+  it('el total de cada persona coincide con calcular()', () => {
+    const s = salidaEjemplo();
+    const r = calcular(s);
+    for (const l of r.lineas) expect(detallePersona(s, l.participanteId).total).toBe(l.consumido);
+  });
+
+  it('Palai: gastos propios, compartidos con Levy y su parte del descuento', () => {
+    const d = detallePersona(salidaEjemplo(), 'palai');
+    expect(d.conPrecio).toHaveLength(5); // 2 propios + 2 compartidos + papas
+    expect(d.conPrecio.filter((x) => x.compartidoCon.includes('levy'))).toHaveLength(3);
+    expect(d.descuentos).toHaveLength(1);
+    expect(d.total).toBe(3024650);
+  });
+
+  it('los gastos sin precio van aparte y no suman', () => {
+    const s = salidaEjemplo();
+    s.gastos.find((g) => g.id === 'papas1')!.precioUnitario = null;
+    const d = detallePersona(s, 'palai');
+    expect(d.sinPrecio.map((x) => x.gasto.id)).toEqual(['papas1']);
+    expect(d.total).toBe(3024650 - 999950);
   });
 });

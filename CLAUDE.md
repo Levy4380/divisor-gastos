@@ -73,10 +73,10 @@ Monorepo con **npm workspaces** (un solo `package-lock.json` en la raíz). Node 
 logica/                 # @divisor/logica: cálculo puro en TypeScript, compartido por web y api
   src/tipos.ts          # Salida, Participante, Gasto, Descuento, Ticket, Pago
   src/dinero.ts         # repartir(), formatear(), parsear(), aTextoInput()
-  src/calculo.ts        # validar(), calcular(), liquidar(), montoDescuento(), sumaTicket(), pagosEfectivos()
+  src/calculo.ts        # validar(), calcular(), liquidar(), repartos(), detallePersona(), montoDescuento(), sumaTicket(), pagosEfectivos()
   src/esquema.ts        # validación de forma con zod (entrada aparte: @divisor/logica/esquema)
   src/ejemplo.ts        # caso de referencia
-  src/calculo.test.ts   # 11 tests, incluido el caso de referencia
+  src/calculo.test.ts   # 14 tests, incluido el caso de referencia
 api/                    # @divisor/api: Hono + MySQL 8
   src/app.ts            # rutas (crearApp, testeable sin red)
   src/repositorio.ts    # crear/obtener/actualizar por token, control de versión (MySQL y en memoria)
@@ -95,7 +95,8 @@ web/                    # @divisor/web: React 19 + Vite
   src/api.ts            # cliente HTTP
   src/links.ts          # salidas compartidas que conoce este navegador
   src/almacen.ts        # salidas locales (localStorage `divisor-gastos:v1`)
-  src/componentes/      # VistaSalida + una pestaña por archivo (Participantes, Gastos, Descuentos, Tickets, Pagos, Resultado) + comunes
+  src/componentes/      # VistaSalida + una pestaña por archivo (Participantes, Gastos, Descuentos, Tickets, Pagos, Resultado)
+  src/componentes/comunes.tsx # Hoja (modal inferior), Segmentado (2 pestañas), InputDinero, ElegirParticipantes, ElegirTicket
 ```
 
 `@divisor/logica` exporta los `.ts` directamente: Vite y esbuild lo compilan dentro de cada app. `esquema.ts` (zod) se importa aparte para no meter zod en el bundle del front.
@@ -148,6 +149,18 @@ Todas las rutas bajo `/api`, respuestas JSON con `Cache-Control: no-store`. Lím
 - **Base:** Laravel MySQL `divisor_gastos` en el cluster compartido `personal` (Cloud inyecta `DATABASE_URL`).
 
 La API escucha en `PORT` sin hostname (Cloud prueba por IPv6) y cierra limpio con `SIGTERM`. `CORS_ORIGENES` solo hace falta si alguna vez el front se publica en otro dominio.
+
+## Interfaz (mobile primero)
+El diseño de referencia está en el canvas "Divisor de gastos — flujo mobile" (artifact de Claude, slug `9f72db32-eaae-4f20-aee9-76bd3555f4d1`).
+- **Íconos:** `lucide-react`. Volver, compartir, borrar, editar, duplicar, ver y quitar son botones de ícono de 44×44 con `aria-label`.
+- **Cabecera + pestañas** son un solo bloque `sticky` (`.barra-superior`). Las 6 pestañas son una grilla de 6 columnas, sin scroll horizontal.
+- **Todo lo que no es pantalla es una `Hoja`:** sube desde abajo (máx. 88% del alto), deja ver la pantalla detrás, scrollea por dentro y tiene los botones fijos al pie (`acciones`). Mientras está abierta, la página de atrás no scrollea. Se cierra con la X, tocando afuera o con Escape.
+- **Nunca `autoFocus` en inputs:** al abrir una hoja el foco va a la hoja, así el teclado aparece solo cuando se toca un campo. La hoja guarda `onCerrar` en un ref para que el efecto de foco corra una sola vez.
+- **Medidas:** radio 8 px (hojas 14 px, etiquetas 4 px). Inputs, selects y botones miden lo mismo: `--alto: 46px`.
+- **Gastos:** pestañas "Con precio" / "Sin precio" debajo de "Agregar gasto". Al guardar, se muestra la pestaña donde quedó el gasto.
+- **Gente:** cada persona tiene "ver" (abre sus gastos, con las mismas dos pestañas y su parte de cada descuento, vía `detallePersona()`) y "quitar" (deshabilitado si tiene gastos o pagos).
+- **Tickets y pagos:** "Agregar" abre una hoja. Cada fila se edita o borra desde su hoja. Borrar un ticket deja sin ticket a sus gastos, descuentos y pagos.
+- **Final:** una fila por persona con el saldo a la derecha y "Consumió · Pagó" debajo. Las transferencias van en columnas fijas.
 
 ## Decisiones de implementación
 - `parsear()` interpreta montos en formato argentino: el punto es **siempre** separador de miles y la coma es decimal (`"9.499"` → $9.499, `"9999,5"` → $9.999,50).

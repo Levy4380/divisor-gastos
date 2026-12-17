@@ -1,4 +1,5 @@
-import { calcular, formatear } from '@divisor/logica';
+import { ArrowRight, RotateCcw } from 'lucide-react';
+import { calcular, formatear, type Linea } from '@divisor/logica';
 import { nombreDe } from './comunes';
 import type { PropsSeccion } from './Participantes';
 
@@ -8,7 +9,7 @@ export function Resultado({ salida, actualizar }: PropsSeccion) {
   const finalizada = salida.estado === 'finalizada';
 
   return (
-    <section>
+    <>
       {errores.length > 0 && (
         <div className="caja error">
           <b>Para finalizar falta:</b>
@@ -29,63 +30,66 @@ export function Resultado({ salida, actualizar }: PropsSeccion) {
         </div>
       )}
 
-      {errores.length === 0 && (
-        <>
-          <div className="tarjeta">
-            <div className="tabla-resultado">
-              <span className="th">Quién</span>
-              <span className="th num">Consumió</span>
-              <span className="th num">Pagó</span>
-              <span className="th num">Saldo</span>
-              {r.lineas.map((l) => (
-                <Fila key={l.participanteId} nombre={l.nombre} consumido={l.consumido} pagado={l.pagado} saldo={l.saldo} />
-              ))}
-              <span className="tf">Total</span>
-              <span className="tf num">{formatear(r.totalConsumido)}</span>
-              <span className="tf num">{formatear(r.totalPagado)}</span>
-              <span className="tf num" />
-            </div>
+      {errores.length === 0 && finalizada && (
+        <section className="tarjeta" aria-label="Cómo se salda">
+          <div className="tarjeta-cabecera">
+            <h2>Cómo se salda</h2>
           </div>
-
-          {finalizada ? (
-            <div className="tarjeta">
-              <h3>Cómo se salda</h3>
-              {r.transferencias.length === 0 ? (
-                <p className="vacio">Nadie le debe nada a nadie.</p>
-              ) : (
-                <ul className="transferencias">
-                  {r.transferencias.map((t, i) => (
-                    <li key={i}>
-                      <b>{nombreDe(salida.participantes, t.de)}</b> le pasa <span className="monto">{formatear(t.monto)}</span> a{' '}
-                      <b>{nombreDe(salida.participantes, t.para)}</b>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <button className="btn btn-secundario btn-bloque" onClick={() => actualizar((s) => ({ ...s, estado: 'abierta' }))}>
-                Reabrir salida
-              </button>
-            </div>
+          {r.transferencias.length === 0 ? (
+            <p className="vacio">Nadie le debe nada a nadie.</p>
           ) : (
-            <button className="btn btn-bloque btn-grande" onClick={() => actualizar((s) => ({ ...s, estado: 'finalizada' }))}>
-              Finalizar salida
-            </button>
+            r.transferencias.map((t, i) => (
+              <div key={i} className="transferencia">
+                <span className="nombre">{nombreDe(salida.participantes, t.de)}</span>
+                <ArrowRight size={18} aria-label="le pasa a" />
+                <span className="nombre">{nombreDe(salida.participantes, t.para)}</span>
+                <span className="monto">{formatear(t.monto)}</span>
+              </div>
+            ))
           )}
-        </>
+        </section>
       )}
-    </section>
+
+      {errores.length === 0 && (
+        <section className="tarjeta" aria-label="Por persona">
+          <div className="tarjeta-cabecera">
+            <h2>{finalizada ? 'Detalle' : 'Por persona'}</h2>
+            <span>+ le devuelven · − pone</span>
+          </div>
+          {r.lineas.map((l) => (
+            <Persona key={l.participanteId} linea={l} />
+          ))}
+          <div className="total-fila">
+            <span>Total</span>
+            <span className="monto">{formatear(r.totalConsumido)}</span>
+          </div>
+        </section>
+      )}
+
+      {errores.length === 0 &&
+        (finalizada ? (
+          <button className="btn btn-secundario btn-bloque" onClick={() => actualizar((s) => ({ ...s, estado: 'abierta' }))}>
+            <RotateCcw size={19} />
+            Reabrir salida
+          </button>
+        ) : (
+          <button className="btn btn-bloque" onClick={() => actualizar((s) => ({ ...s, estado: 'finalizada' }))}>
+            Finalizar salida
+          </button>
+        ))}
+    </>
   );
 }
 
-function Fila({ nombre, consumido, pagado, saldo }: { nombre: string; consumido: number; pagado: number; saldo: number }) {
+function Persona({ linea: l }: { linea: Linea }) {
+  const clase = l.saldo > 0 ? 'positivo' : l.saldo < 0 ? 'negativo' : '';
   return (
-    <>
-      <span>{nombre}</span>
-      <span className="num">{formatear(consumido)}</span>
-      <span className="num">{formatear(pagado)}</span>
-      <span className={`num ${saldo > 0 ? 'positivo' : saldo < 0 ? 'negativo' : ''}`}>
-        {saldo === 0 ? '—' : saldo > 0 ? `+${formatear(saldo)}` : formatear(saldo)}
+    <div className="persona">
+      <span className="item-titulo">{l.nombre}</span>
+      <span className={`monto saldo ${clase}`}>{l.saldo === 0 ? 'en cero' : l.saldo > 0 ? `+${formatear(l.saldo)}` : formatear(l.saldo)}</span>
+      <span className="detalle">
+        Consumió <span className="monto">{formatear(l.consumido)}</span> · Pagó <span className="monto">{formatear(l.pagado)}</span>
       </span>
-    </>
+    </div>
   );
 }
